@@ -1,4 +1,4 @@
-"""LangChain agent construction and adapters for Simon's existing tool registry."""
+"""LangChain agent construction, native tools, and transitional registry adapters."""
 
 from __future__ import annotations
 
