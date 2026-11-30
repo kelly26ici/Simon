@@ -6,10 +6,10 @@ from src.services.db import db
 
 
 @pytest.mark.asyncio
-async def test_get_property_by_id_when_no_client():
+async def test_get_property_by_id_without_client_raises():
     with patch.object(db, "client", None):
-        res = await db.get_property_by_id("prop_123")
-        assert res is None
+        with pytest.raises(RuntimeError, match="Supabase client is not configured"):
+            await db.get_property_by_id("prop_123")
 
 
 @pytest.mark.asyncio
@@ -76,3 +76,117 @@ async def test_get_property_images_returns_ordered_batch_result():
         db._sync_get_property_images_batch,
         ["prop_123"],
     )
+
+
+
+@pytest.mark.asyncio
+async def test_get_property_by_id_returns_none_when_row_is_missing():
+    from types import SimpleNamespace
+
+    client = MagicMock()
+    client.table.return_value.select.return_value.eq.return_value.maybe_single.return_value.execute.return_value = (
+        SimpleNamespace(data=None)
+    )
+    with patch.object(db, "client", client):
+        result = await db.get_property_by_id("missing-property")
+
+    assert result is None
+    client.table.assert_called_once_with("properties")
+    client.table.return_value.select.return_value.eq.return_value.maybe_single.assert_called_once()
+
+
+@pytest.mark.asyncio
+async def test_get_property_by_id_returns_existing_row():
+    from types import SimpleNamespace
+
+    property_row = {"id": "prop_123", "title": "Existing property"}
+    client = MagicMock()
+    client.table.return_value.select.return_value.eq.return_value.maybe_single.return_value.execute.return_value = (
+        SimpleNamespace(data=property_row)
+    )
+    with patch.object(db, "client", client):
+        result = await db.get_property_by_id("prop_123")
+
+    assert result == property_row
+
+
+@pytest.mark.asyncio
+async def test_get_property_by_id_propagates_database_errors():
+    client = MagicMock()
+    client.table.return_value.select.return_value.eq.return_value.maybe_single.return_value.execute.side_effect = (
+        RuntimeError("property query unavailable")
+    )
+    with patch.object(db, "client", client):
+        with pytest.raises(RuntimeError, match="property query unavailable"):
+            await db.get_property_by_id("prop_123")
+
+
+@pytest.mark.asyncio
+async def test_get_agent_without_id_returns_none():
+    with patch.object(db, "client", None):
+        assert await db.get_agent(None) is None
+
+
+@pytest.mark.asyncio
+async def test_get_agent_without_client_raises_for_requested_id():
+    with patch.object(db, "client", None):
+        with pytest.raises(RuntimeError, match="Supabase client is not configured"):
+            await db.get_agent("agent_123")
+
+
+@pytest.mark.asyncio
+async def test_get_agent_returns_none_when_profile_is_missing():
+    from types import SimpleNamespace
+
+    client = MagicMock()
+    client.table.return_value.select.return_value.eq.return_value.maybe_single.return_value.execute.return_value = (
+        SimpleNamespace(data=None)
+    )
+    with patch.object(db, "client", client):
+        result = await db.get_agent("missing-agent")
+
+    assert result is None
+    client.table.assert_called_once_with("agents")
+
+
+@pytest.mark.asyncio
+async def test_get_agent_propagates_database_errors():
+    client = MagicMock()
+    client.table.return_value.select.return_value.eq.return_value.maybe_single.return_value.execute.side_effect = (
+        RuntimeError("agent query unavailable")
+    )
+    with patch.object(db, "client", client):
+        with pytest.raises(RuntimeError, match="agent query unavailable"):
+            await db.get_agent("agent_123")
+
+
+@pytest.mark.asyncio
+async def test_get_property_full_returns_none_for_missing_property():
+    with (
+        patch.object(db, "get_property_by_id", new=AsyncMock(return_value=None)),
+        patch.object(db, "get_property_images", new=AsyncMock()) as get_images,
+    ):
+        result = await db.get_property_full("missing-property")
+
+    assert result is None
+    get_images.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_get_property_full_propagates_listing_agent_lookup_errors():
+    property_row = {
+        "id": "prop_123",
+        "title": "Property with listing agent",
+        "agent_id": "agent_123",
+    }
+    with (
+        patch.object(db, "get_property_by_id", new=AsyncMock(return_value=property_row)),
+        patch.object(db, "get_property_images", new=AsyncMock(return_value=[])),
+        patch.object(
+            db,
+            "get_agent",
+            new=AsyncMock(side_effect=RuntimeError("agent database unavailable")),
+        ),
+    ):
+        with pytest.raises(RuntimeError, match="agent database unavailable"):
+            await db.get_property_full("prop_123")
