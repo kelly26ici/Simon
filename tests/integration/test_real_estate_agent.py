@@ -20,7 +20,7 @@ from src.tools.schedule_meeting import (
 )
 from src.tools.finance import MortgageCalculatorSchema, calculate_mortgage
 from src.tools.properties.schemas import GetPropertyDetailsSchema
-from src.tools.properties.tools import get_property_details, search_properties
+from src.tools.properties.tools import get_property_details, search_properties, semantic_search_properties
 from src.tools.memory.schemas import GetCustomerPreferencesSchema
 from src.tools.memory.tools import get_customer_preferences
 from src.messages.chats.text_handler import _build_customer_context_string
