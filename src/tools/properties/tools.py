@@ -2,7 +2,7 @@
 Agent-facing property tools for the LangChain agent.
 
 Structured property search, semantic property search, property details, and property
-comparison, and staff-only listing creation are native LangChain tools with Pydantic-validated
+comparison and staff-only listing creation are native LangChain tools with Pydantic-validated
 inputs, database records, and structured output. Other sensitive write tools remain on the transitional adapter.
 
 Data-model notes (Property254-compatible, see SQl/schema.sql):
@@ -24,7 +24,6 @@ from langchain_core.tools import tool
 from loguru import logger
 from pydantic import BaseModel, ConfigDict, Field
 
-from src.tools.registry import registry
 from src.tools.properties.schemas import (
 	SearchPropertiesSchema,
 	SemanticSearchSchema,
