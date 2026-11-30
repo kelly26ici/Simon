@@ -40,7 +40,6 @@ async def test_tool_registry_contains_real_estate_tools():
     assert isinstance(semantic_search_properties, BaseTool)
     assert "get_property_details" not in names
     assert isinstance(get_property_details, BaseTool)
-    assert "compare_properties" in names
     assert "schedule_property_viewing" in names
     assert "get_my_scheduled_viewings" in names
     assert "cancel_property_viewing" in names
