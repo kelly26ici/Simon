@@ -52,7 +52,7 @@ GET /webhook                    POST /webhook
                     LangChain create_agent
                       + ModelFallbackMiddleware
                                   |
-                         ToolRegistry adapters
+                         Native LangChain tools and transitional ToolRegistry adapters
                                   |
                     +-------------+-------------+
                     |             |             |
