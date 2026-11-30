@@ -4,6 +4,7 @@ Tests for Simon Real Estate Agent Tools and Workflows.
 """
 
 import pytest
+from decimal import Decimal
 from langchain_core.tools import BaseTool
 from unittest.mock import AsyncMock, patch, MagicMock
 
@@ -86,18 +87,18 @@ async def test_get_support_contact():
 @pytest.mark.asyncio
 async def test_calculate_mortgage():
     payload = MortgageCalculatorSchema(
-        property_price=20000000.0,
+        property_price=Decimal("20000000.00"),
         down_payment_percentage=20.0,
         interest_rate_annual=13.5,
         loan_term_years=20,
     )
-    result = await calculate_mortgage.ainvoke(payload.model_dump())
+    result = await calculate_mortgage.ainvoke(payload.model_dump(mode="json"))
     assert result["currency"] == "KES"
-    assert result["down_payment"]["amount"] == 4000000.0
-    assert result["loan_details"]["principal_loan_amount"] == 16000000.0
-    assert result["loan_details"]["estimated_monthly_payment"] > 0
-    assert result["estimated_acquisition_costs"]["stamp_duty_4pct"] == 800000.0
-    assert result["affordability"]["recommended_min_gross_monthly_income"] > 0
+    assert Decimal(result["down_payment"]["amount"]) == Decimal("4000000.00")
+    assert Decimal(result["loan_details"]["principal_loan_amount"]) == Decimal("16000000.00")
+    assert Decimal(result["loan_details"]["estimated_monthly_payment"]) > Decimal("0")
+    assert Decimal(result["estimated_acquisition_costs"]["stamp_duty_4pct"]) == Decimal("800000.00")
+    assert Decimal(result["affordability"]["recommended_min_gross_monthly_income"]) > Decimal("0")
 
 
 @pytest.mark.asyncio
