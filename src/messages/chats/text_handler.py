@@ -90,8 +90,9 @@ def _explicit_stk_amount(user_text: str) -> int | None:
     # Negated or conditional actions never authorize a charge, even when the
     # same sentence contains a valid amount and the payment-action keywords.
     negated_or_conditional = re.search(
-        rf"\b(?:don't|dont|do not|never|no need to|not asking you to|"
-        rf"can't|cannot|shouldn't|should not|wouldn't|would not|won't|will not|"
+        rf"\b(?:don't|don’t|dont|do not|never|no need to|not asking you to|"
+        rf"can't|can’t|cannot|shouldn't|shouldn’t|should not|"
+        rf"wouldn't|wouldn’t|would not|won't|won’t|will not|"
         rf"without|unless|if)\b.{{0,80}}\b{action_words}\b"
         rf"|\b{action_words}\b.{{0,60}}\b(?:not|never|unless|if)\b",
         normalized_text,
