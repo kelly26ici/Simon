@@ -25,7 +25,11 @@ async def _save_customer_fact(phone_number: str, payload: SaveCustomerFactSchema
 
 
 @tool(args_schema=SaveCustomerFactInput)
-async def save_customer_fact(runtime: ToolRuntime, **kwargs) -> dict:
+async def save_customer_fact(
+    runtime: ToolRuntime,
+    field: str,
+    value: str,
+) -> dict:
     """Save a structured fact about the active customer, such as their name, budget, target area, bedroom needs, or move-in date.
 
     Call this whenever the customer reveals a preference, constraint, or detail that will help with future property recommendations. Customer identity is resolved from the verified active channel, not from tool arguments.
@@ -34,10 +38,10 @@ async def save_customer_fact(runtime: ToolRuntime, **kwargs) -> dict:
     if phone_number is None:
         return missing_customer_identity_result()
 
-    visible_input = SaveCustomerFactInput.model_validate(kwargs)
     payload = SaveCustomerFactSchema(
         phone_number=phone_number,
-        **visible_input.model_dump(exclude_unset=True),
+        field=field,
+        value=value,
     )
     return await _save_customer_fact(phone_number, payload)
 
