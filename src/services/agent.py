@@ -138,7 +138,7 @@ def _registered_tools() -> list[StructuredTool]:
     # Importing src.tools performs the project's existing registration side effects.
     import src.tools  # noqa: F401
 
-    tools = [registry_tool_adapter(tool) for tool in registry._tools.values()]
+    tools = [registry_tool_adapter(tool) for tool in registry.get_registered_tools()]
     logger.info("Prepared {} existing Simon tools for LangChain", len(tools))
     return tools
 
