@@ -126,3 +126,13 @@ async def test_upsert_customer_profile_rejects_empty_updates():
     with patch.object(db, "client", MagicMock()):
         with pytest.raises(ValueError, match="at least one field"):
             await db.upsert_customer_profile("254700000000", {})
+
+
+
+@pytest.mark.asyncio
+async def test_upsert_customer_profile_raises_when_no_row_is_returned():
+    client = MagicMock()
+    client.table.return_value.upsert.return_value.select.return_value.execute.return_value.data = []
+    with patch.object(db, "client", client):
+        with pytest.raises(RuntimeError, match="profile upsert returned no row"):
+            await db.upsert_customer_profile("254700000000", {"preferred_name": "Alice"})
