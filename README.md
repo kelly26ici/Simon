@@ -190,7 +190,7 @@ Supported property types include `house`, `apartment`, `land`, `commercial`, `to
 | Tool | Purpose |
 |---|---|
 | `schedule_property_viewing` | Creates a physical or virtual viewing in `scheduled_viewings`, optionally linked to a property |
-| `get_my_scheduled_viewings` | Lists a customer's upcoming and past viewings |
+| `get_my_scheduled_viewings` | Native LangChain read tool; retrieves the active customer's viewings using trusted runtime identity |
 | `cancel_property_viewing` | Cancels a viewing after checking the viewing ID and customer phone |
 | `get_support_contact` | Native LangChain tool that returns Simon's contact details and an explicit listing-agent lookup status |
 
@@ -199,11 +199,11 @@ Supported property types include `house`, `apartment`, `land`, `commercial`, `to
 | Tool | Purpose |
 |---|---|
 | `save_customer_fact` | Saves a named fact such as a preferred name, budget, area, bedroom requirement, or move-in constraint |
-| `get_customer_preferences` | Retrieves the saved customer profile and metadata |
+| `get_customer_preferences` | Native LangChain read tool; retrieves the active customer's profile using trusted runtime identity |
 | `update_conversation_summary` | Replaces the current full conversation summary in Supabase |
 | `notify_owner` | Sends a Telegram alert enriched with the latest conversation summary |
-| `check_payment_history` | Checks whether the customer has successful past M-Pesa transactions |
-| `search_past_conversations` | Retrieves bounded, paginated historical messages from durable storage |
+| `check_payment_history` | Native LangChain read tool; checks the active customer's successful M-Pesa history using trusted runtime identity |
+| `search_past_conversations` | Native LangChain read tool; retrieves bounded history for the active customer using trusted runtime identity |
 
 Unknown customer fact fields are stored in the `customer_profiles.metadata` JSONB column. The prompt asks the model to refresh conversation summaries after every three to four meaningful exchanges and to alert the owner for bookings, hot leads, human escalation, and meaningful negotiations.
 
