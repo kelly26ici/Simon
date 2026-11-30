@@ -18,6 +18,7 @@ from loguru import logger
 
 from src.tools.registry import registry
 from src.tools.mpesa.client import mpesa_client
+from src.services.db import db
 from src.tools.mpesa.store import transaction_store
 from src.tools.mpesa.schemas import (
     MpesaPaymentSchema,
@@ -34,35 +35,76 @@ async def send_stk_push(payload: MpesaPaymentSchema) -> STKPushResult:
     Send an M-Pesa STK Push prompt to a customer's phone, asking them to
     authorize a payment.
 
-    This only confirms Safaricom ACCEPTED the request - it does not mean
-    the customer has paid yet. The actual result arrives asynchronously via
-    callback, usually within 20-60 seconds. Use check_transaction_status
-    with the returned checkout_request_id to poll for the outcome if the
-    customer needs an immediate answer.
+    Safaricom acceptance is not proof of payment. A durable transaction row
+    is written with insert-if-absent semantics so an early callback cannot
+    be replaced by a later pending state.
     """
     body = await mpesa_client.stk_push(payload)
 
     checkout_request_id = body["CheckoutRequestID"]
     merchant_request_id = body["MerchantRequestID"]
+    transaction_data = {
+        "merchant_request_id": merchant_request_id,
+        "amount": payload.Amount,
+        "phone_number": payload.PartyA,
+        "account_reference": payload.AccountReference,
+        "state": TransactionState.PENDING.value,
+    }
 
-    await transaction_store.set(
+    persistence_status = "persisted"
+    warning = None
+    try:
+        persisted_record = await db.create_mpesa_transaction_if_absent(
+            checkout_request_id,
+            transaction_data,
+        )
+    except Exception:
+        # The provider has accepted the prompt already. Returning a tool error
+        # here could cause the agent to send a second charge request.
+        logger.exception(
+            "Safaricom accepted STK request but durable transaction persistence failed."
+        )
+        persistence_status = "degraded"
+        warning = (
+            "Safaricom accepted the payment prompt, but Simon could not save its transaction record. "
+            "Do not request another prompt; contact support to verify this payment."
+        )
+        persisted_record = {
+            "checkout_request_id": checkout_request_id,
+            **transaction_data,
+        }
+
+    await transaction_store.set(checkout_request_id, persisted_record)
+
+    if persistence_status == "persisted":
+        try:
+            latest_record = await db.get_mpesa_transaction(checkout_request_id)
+            if latest_record is not None:
+                persisted_record = latest_record
+                await transaction_store.set(checkout_request_id, latest_record)
+        except Exception:
+            logger.exception("Could not refresh transaction state after STK acceptance.")
+            persistence_status = "degraded"
+            warning = (
+                "The transaction was saved, but its latest callback state could not be refreshed. "
+                "Check the payment status before taking any further action."
+            )
+
+    state = TransactionState(persisted_record.get("state", TransactionState.PENDING.value))
+    logger.success(
+        "STK request accepted | checkout_request_id={} amount=KES {} persistence_status={}",
         checkout_request_id,
-        {
-            "state": TransactionState.PENDING.value,
-            "merchant_request_id": merchant_request_id,
-            "amount": payload.Amount,
-            "phone_number": payload.PartyA,
-            "account_reference": payload.AccountReference,
-        },
+        payload.Amount,
+        persistence_status,
     )
-
-    logger.success("STK push initiated successfully | checkout_request_id={} phone={} amount=KES {}", checkout_request_id, payload.PartyA, payload.Amount)
 
     return STKPushResult(
         checkout_request_id=checkout_request_id,
         merchant_request_id=merchant_request_id,
         customer_message=body.get("CustomerMessage", "Payment prompt sent to your phone."),
-        state=TransactionState.PENDING,
+        state=state,
+        persistence_status=persistence_status,
+        warning=warning,
     )
 
 
