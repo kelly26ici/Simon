@@ -40,7 +40,7 @@ class DatabaseClient:
         try:
             return await self._run_sync(_get)
         except Exception:
-            logger.exception("Failed to fetch customer profile | whatsapp_id={}", whatsapp_id)
+            logger.exception("Failed to fetch customer profile.")
             raise
 
     async def upsert_customer_profile(self, whatsapp_id: str, data: Dict[str, Any]) -> Optional[Dict[str, Any]]:
@@ -230,8 +230,7 @@ class DatabaseClient:
             return await self._run_sync(_get)
         except Exception:
             logger.exception(
-                "Failed to fetch conversation history | whatsapp_id={} limit={} offset={}",
-                whatsapp_id,
+                "Failed to fetch conversation history | limit={} offset={}",
                 limit,
                 offset,
             )
@@ -928,8 +927,7 @@ class DatabaseClient:
             return await self._run_sync(_get)
         except Exception:
             logger.exception(
-                "Failed to fetch customer viewings | customer_phone={} status={}",
-                customer_phone,
+                "Failed to fetch customer viewings | status={}",
                 status,
             )
             raise
@@ -999,7 +997,7 @@ class DatabaseClient:
         try:
             return await self._run_sync(_check)
         except Exception:
-            logger.exception("Failed to check payment history | phone_number={}", phone_number)
+            logger.exception("Failed to check payment history.")
             raise
 
 
