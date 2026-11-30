@@ -79,11 +79,46 @@ def _extract_retry_after(exc: Exception) -> str | None:
 
 
 def _explicit_stk_amount(user_text: str) -> int | None:
-    """Return one unambiguous whole-KES amount for an explicit current STK request."""
+    """Return one unambiguous amount only for a clear, affirmative current STK request."""
+    normalized_text = " ".join(user_text.split())
+    if not normalized_text:
+        return None
+
+    action_words = r"(?:send|initiate|trigger|start)"
+    payment_words = r"(?:stk[ -]?push|payment prompt)"
+
+    # Negated or conditional actions never authorize a charge, even when the
+    # same sentence contains a valid amount and the payment-action keywords.
+    negated_or_conditional = re.search(
+        rf"\b(?:don't|don’t|dont|do not|never|no need to|not asking you to|"
+        rf"can't|can’t|cannot|shouldn't|shouldn’t|should not|"
+        rf"wouldn't|wouldn’t|would not|won't|won’t|will not|"
+        rf"without|unless|if)\b.{{0,80}}\b{action_words}\b"
+        rf"|\b{action_words}\b.{{0,60}}\b(?:not|never|unless|if)\b",
+        normalized_text,
+        re.IGNORECASE,
+    )
+    if negated_or_conditional:
+        return None
+
+    # Questions about capability, instructions, or hypothetical behavior are
+    # not instructions to initiate a payment prompt.
+    informational_question = re.search(
+        rf"\b(?:how|what|why|when|where|whether|do you|does it|did you)\b"
+        rf".{{0,80}}\b{action_words}\b"
+        rf"|\b(?:can|could|would)\s+i\b.{{0,30}}\b{action_words}\b"
+        rf"|\b(?:is it possible|would it be possible|what happens if|what if|explain how)\b"
+        rf".{{0,80}}\b{action_words}\b",
+        normalized_text,
+        re.IGNORECASE,
+    )
+    if informational_question:
+        return None
+
     action = re.search(
-        r"\b(send|initiate|trigger|start)\b.{0,50}\b(stk[ -]?push|payment prompt)\b"
-        r"|\b(stk[ -]?push|payment prompt)\b.{0,50}\b(send|initiate|trigger|start)\b",
-        user_text,
+        rf"\b{action_words}\b.{{0,50}}\b{payment_words}\b"
+        rf"|\b{payment_words}\b.{{0,50}}\b{action_words}\b",
+        normalized_text,
         re.IGNORECASE,
     )
     if not action:
