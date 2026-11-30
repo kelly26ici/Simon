@@ -22,7 +22,7 @@ logger.add("logs/text_handler.log", rotation="100 MB")
 async def _build_customer_context_string(sender: str) -> str:
     """Builds a contextual profile string for the current user."""
     context_lines = [
-        f"Customer WhatsApp ID / Phone: {sender}",
+        "Customer identity is resolved server-side. Do not ask for or invent the customer phone number.",
         f"Current Timestamp (UTC): {datetime.now(timezone.utc).strftime('%Y-%m-%d %H:%M:%S UTC')}",
     ]
 
@@ -67,6 +67,24 @@ def _extract_retry_after(exc: Exception) -> str | None:
             return f"{minutes} minute{'s' if minutes != 1 else ''}"
         return f"{int(seconds)} seconds"
     return None
+
+
+
+def _has_explicit_payment_request(user_text: str) -> bool:
+    """Allow payment initiation only for a current, explicit STK request with an amount."""
+    action = re.search(
+        r"\b(send|initiate|trigger|start)\b.{0,50}\b(stk[ -]?push|payment prompt)\b"
+        r"|\b(stk[ -]?push|payment prompt)\b.{0,50}\b(send|initiate|trigger|start)\b",
+        user_text,
+        re.IGNORECASE,
+    )
+    amount = re.search(
+        r"\b(?:KES|KSH|KSHS)\s*[0-9][0-9,]*(?:\.[0-9]{1,2})?"
+        r"|\b[0-9][0-9,]*(?:\.[0-9]{1,2})?\s*(?:KES|KSH|KSHS)\b",
+        user_text,
+        re.IGNORECASE,
+    )
+    return bool(action and amount)
 
 
 def _customer_message_for_llm_error(exc: Exception) -> str:
@@ -140,7 +158,13 @@ async def handle_text(sender: str, msg: dict, phone_number_id: str | None = None
         )
 
     try:
-        reply = await ask_llm(history, customer_context=customer_context)
+        reply = await ask_llm(
+            history,
+            customer_context=customer_context,
+            customer_phone=sender,
+            channel="whatsapp",
+            payment_authorized=_has_explicit_payment_request(user_text),
+        )
     except (LLMRateLimitError, LLMAuthenticationError, LLMServiceUnavailableError, LLMError) as exc:
         # These are typed, known LLM failures — give the customer a specific message.
         logger.error("LLM error for sender {}: {}: {}", sender, type(exc).__name__, str(exc))
