@@ -25,17 +25,18 @@ from src.tools.memory.tools import save_customer_fact, get_customer_preferences
 @requires_supabase
 async def test_customer_asks_for_kangundo_plots():
     """Customer asks: 'Do you have 50x100 plots along Kangundo Road under 2 Million?'"""
-    res = await search_properties(SearchPropertiesSchema(
+    payload = SearchPropertiesSchema(
         location="Kangundo",
         property_type="land",
         max_price=2_000_000.0,
         sort_by="price",
         sort_order="asc",
         limit=5,
-    ))
+    )
+    res = await search_properties.ainvoke(payload.model_dump(mode="json"))
     assert res["total"] > 0
     for p in res["results"]:
-        assert p["price"] <= 2_000_000.0
+        assert Decimal(p["price"]) <= Decimal("2000000.0")
         assert "kangundo" in p["location"].lower() or "joska" in p["location"].lower() or "malaa" in p["location"].lower() or "kamulu" in p["location"].lower()
 
 
@@ -43,19 +44,20 @@ async def test_customer_asks_for_kangundo_plots():
 @requires_supabase
 async def test_customer_asks_for_kilimani_rentals():
     """Customer asks: 'Show me 2 bedroom apartments for rent in Kilimani under 100k'"""
-    res = await search_properties(SearchPropertiesSchema(
+    payload = SearchPropertiesSchema(
         location="Kilimani",
         property_type="apartment",
         listing_type="rent",
         bedrooms=2,
         max_price=100_000.0,
         limit=5,
-    ))
+    )
+    res = await search_properties.ainvoke(payload.model_dump(mode="json"))
     assert isinstance(res["results"], list)
     if res["results"]:
         for p in res["results"]:
             assert p["listing_type"] == "rent"
-            assert p["price"] <= 100_000.0
+            assert Decimal(p["price"]) <= Decimal("100000.0")
 
 
 @pytest.mark.asyncio
