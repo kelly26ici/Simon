@@ -176,6 +176,7 @@ def test_explicit_stk_request_rejects_negated_requests():
     assert _explicit_stk_amount("Do not initiate a payment prompt for KSH 125") is None
     assert _explicit_stk_amount("I am not asking you to send an STK push for KES 5,000") is None
     assert _explicit_stk_amount("Never trigger an STK push for KES 5,000") is None
+    assert _explicit_stk_amount("Don’t send an STK push for KES 5,000") is None
 
 
 def test_explicit_stk_request_rejects_questions_and_hypotheticals():
@@ -183,4 +184,5 @@ def test_explicit_stk_request_rejects_questions_and_hypotheticals():
     assert _explicit_stk_amount("Do you send an STK push for KES 5,000?") is None
     assert _explicit_stk_amount("What happens if you send an STK push for KES 5,000?") is None
     assert _explicit_stk_amount("Could I ask you to send an STK push for KES 5,000?") is None
+    assert _explicit_stk_amount("Would it be possible to send an STK push for KES 5,000?") is None
     assert _explicit_stk_amount("Please send an STK push for KES 5,000 only if I confirm") is None
