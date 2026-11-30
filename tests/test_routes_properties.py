@@ -40,6 +40,7 @@ async def test_api_create_property_serializes_decimal_and_reports_index_failure(
     assert result["id"] == "property-123"
     assert result["status"] == "created_with_warnings"
     assert result["index_status"] == "not_indexed"
+    assert result["images_attached"] is None
     assert any("semantic search indexing did not complete" in warning for warning in result["warnings"])
 
 
