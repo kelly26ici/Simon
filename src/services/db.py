@@ -116,31 +116,39 @@ class DatabaseClient:
         return True
 
     async def get_conversation_summary(self, whatsapp_id: str) -> Optional[str]:
-        """Retrieve latest conversation summary for a customer."""
-        # 1. Try dedicated conversation_summaries table
-        if self.client:
-            def _get():
-                try:
-                    res = self.client.table("conversation_summaries").select("summary").eq("whatsapp_id", whatsapp_id).execute()
-                    if res.data:
-                        return res.data[0].get("summary")
-                except Exception as exc:
-                    logger.debug("conversation_summaries table select failed: {}", exc)
-                return None
+        """Retrieve a summary from the dedicated table or the profile metadata backup."""
+        if not self.client:
+            raise RuntimeError("Supabase client is not configured; cannot fetch a conversation summary.")
 
-            try:
-                summary = await self._run_sync(_get)
-                if summary:
-                    return summary
-            except Exception as exc:
-                logger.debug("Error fetching from conversation_summaries: {}", exc)
+        def _get():
+            response = (
+                self.client.table("conversation_summaries")
+                .select("summary")
+                .eq("whatsapp_id", whatsapp_id)
+                .execute()
+            )
+            return response.data[0].get("summary") if response.data else None
 
-        # 2. Fallback to customer_profiles table metadata
+        dedicated_table_error: Exception | None = None
+        try:
+            summary = await self._run_sync(_get)
+            if summary:
+                return summary
+        except Exception as exc:
+            dedicated_table_error = exc
+            logger.exception("Dedicated conversation summary lookup failed.")
+
+        # Use the intentionally maintained profile metadata copy when it exists.
         profile = await self.get_customer_profile(whatsapp_id)
         if profile:
             metadata = profile.get("metadata") or {}
-            if "conversation_summary" in metadata:
+            if metadata.get("conversation_summary"):
                 return metadata["conversation_summary"]
+
+        if dedicated_table_error is not None:
+            raise RuntimeError(
+                "Conversation summary lookup failed and no profile metadata backup was available."
+            ) from dedicated_table_error
 
         return None
 
