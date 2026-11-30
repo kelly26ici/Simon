@@ -13,10 +13,10 @@ async def test_get_property_by_id_without_client_raises():
 
 
 @pytest.mark.asyncio
-async def test_search_properties_when_no_client():
+async def test_search_properties_without_client_raises():
     with patch.object(db, "client", None):
-        res = await db.search_properties(property_type="apartment")
-        assert res == []
+        with pytest.raises(RuntimeError, match="Supabase client is not configured"):
+            await db.search_properties(property_type="apartment")
 
 
 
@@ -282,3 +282,200 @@ async def test_upsert_property_raises_when_supabase_returns_no_row():
     ):
         with pytest.raises(RuntimeError, match="property upsert returned no row"):
             await db.upsert_property({"title": "Test property"})
+
+
+@pytest.mark.asyncio
+async def test_get_properties_by_ids_empty_input_returns_empty_without_client():
+    with patch.object(db, "client", None):
+        assert await db.get_properties_by_ids([]) == []
+
+
+@pytest.mark.asyncio
+async def test_get_properties_by_ids_without_client_raises_for_requested_ids():
+    with patch.object(db, "client", None):
+        with pytest.raises(RuntimeError, match="Supabase client is not configured"):
+            await db.get_properties_by_ids(["prop_123"])
+
+
+@pytest.mark.asyncio
+async def test_get_properties_by_ids_propagates_query_errors():
+    with (
+        patch.object(db, "client", MagicMock()),
+        patch.object(
+            db,
+            "_run_sync",
+            new=AsyncMock(side_effect=RuntimeError("properties-by-ID query unavailable")),
+        ),
+    ):
+        with pytest.raises(RuntimeError, match="properties-by-ID query unavailable"):
+            await db.get_properties_by_ids(["prop_123"])
+
+
+@pytest.mark.asyncio
+async def test_get_all_properties_without_client_raises():
+    with patch.object(db, "client", None):
+        with pytest.raises(RuntimeError, match="Supabase client is not configured"):
+            await db.get_all_properties()
+
+
+@pytest.mark.asyncio
+async def test_get_all_properties_returns_empty_for_no_rows():
+    with (
+        patch.object(db, "client", MagicMock()),
+        patch.object(db, "_run_sync", new=AsyncMock(return_value=[])),
+    ):
+        assert await db.get_all_properties(limit=5) == []
+
+
+@pytest.mark.asyncio
+async def test_get_all_properties_propagates_query_errors():
+    with (
+        patch.object(db, "client", MagicMock()),
+        patch.object(
+            db,
+            "_run_sync",
+            new=AsyncMock(side_effect=RuntimeError("property listing query unavailable")),
+        ),
+    ):
+        with pytest.raises(RuntimeError, match="property listing query unavailable"):
+            await db.get_all_properties(limit=5)
+
+
+@pytest.mark.asyncio
+async def test_get_all_properties_validates_limit():
+    with pytest.raises(ValueError, match="limit must not be negative"):
+        await db.get_all_properties(limit=-1)
+
+
+@pytest.mark.asyncio
+async def test_search_properties_returns_empty_for_no_matches():
+    with (
+        patch.object(db, "client", MagicMock()),
+        patch.object(db, "_run_sync", new=AsyncMock(return_value=[])),
+    ):
+        assert await db.search_properties(property_type="apartment") == []
+
+
+@pytest.mark.asyncio
+async def test_search_properties_propagates_query_errors():
+    with (
+        patch.object(db, "client", MagicMock()),
+        patch.object(
+            db,
+            "_run_sync",
+            new=AsyncMock(side_effect=RuntimeError("simple search unavailable")),
+        ),
+    ):
+        with pytest.raises(RuntimeError, match="simple search unavailable"):
+            await db.search_properties(property_type="apartment")
+
+
+@pytest.mark.asyncio
+async def test_upsert_properties_batch_empty_input_returns_empty_without_client():
+    with patch.object(db, "client", None):
+        assert await db.upsert_properties_batch([]) == []
+
+
+@pytest.mark.asyncio
+async def test_upsert_properties_batch_without_client_raises_for_rows():
+    with patch.object(db, "client", None):
+        with pytest.raises(RuntimeError, match="Supabase client is not configured"):
+            await db.upsert_properties_batch([{"title": "Property"}])
+
+
+@pytest.mark.asyncio
+async def test_upsert_properties_batch_rejects_non_positive_batch_size():
+    with pytest.raises(ValueError, match="batch_size must be greater than zero"):
+        await db.upsert_properties_batch([{"title": "Property"}], batch_size=0)
+
+
+@pytest.mark.asyncio
+async def test_upsert_properties_batch_propagates_query_errors():
+    with (
+        patch.object(db, "client", MagicMock()),
+        patch.object(
+            db,
+            "_run_sync",
+            new=AsyncMock(side_effect=RuntimeError("batch upsert unavailable")),
+        ),
+    ):
+        with pytest.raises(RuntimeError, match="batch upsert unavailable"):
+            await db.upsert_properties_batch([{"title": "Property"}])
+
+
+@pytest.mark.asyncio
+async def test_upsert_properties_batch_rejects_missing_returned_rows():
+    client = MagicMock()
+    client.table.return_value.upsert.return_value.execute.return_value.data = []
+
+    async def run_sync(callback, *args):
+        return callback(*args)
+
+    with (
+        patch.object(db, "client", client),
+        patch.object(db, "_run_sync", new=AsyncMock(side_effect=run_sync)),
+    ):
+        with pytest.raises(RuntimeError, match="requested 1 rows but Supabase returned 0"):
+            await db.upsert_properties_batch([{"title": "Property"}])
+
+
+@pytest.mark.asyncio
+async def test_upsert_properties_batch_returns_all_verified_rows():
+    rows = [{"id": "p1", "title": "One"}, {"id": "p2", "title": "Two"}]
+    client = MagicMock()
+    client.table.return_value.upsert.return_value.execute.return_value.data = rows
+
+    async def run_sync(callback, *args):
+        return callback(*args)
+
+    with (
+        patch.object(db, "client", client),
+        patch.object(db, "_run_sync", new=AsyncMock(side_effect=run_sync)),
+    ):
+        result = await db.upsert_properties_batch(
+            [{"title": "One"}, {"title": "Two"}],
+            batch_size=2,
+        )
+
+    assert result == rows
+
+
+def test_sync_get_agents_by_ids_empty_input_returns_empty_without_client():
+    with patch.object(db, "client", None):
+        assert db._sync_get_agents_by_ids([]) == {}
+
+
+def test_sync_get_agents_by_ids_without_client_raises_for_requested_ids():
+    with patch.object(db, "client", None):
+        with pytest.raises(RuntimeError, match="Supabase client is not configured"):
+            db._sync_get_agents_by_ids(["agent_123"])
+
+
+def test_sync_get_agents_by_ids_propagates_query_errors():
+    client = MagicMock()
+    client.table.return_value.select.return_value.in_.return_value.execute.side_effect = (
+        RuntimeError("agent batch query unavailable")
+    )
+    with patch.object(db, "client", client):
+        with pytest.raises(RuntimeError, match="agent batch query unavailable"):
+            db._sync_get_agents_by_ids(["agent_123"])
+
+
+@pytest.mark.asyncio
+async def test_get_agents_by_ids_empty_input_returns_empty_without_client():
+    with patch.object(db, "client", None):
+        assert await db.get_agents_by_ids([]) == {}
+
+
+@pytest.mark.asyncio
+async def test_get_agents_by_ids_propagates_sync_query_errors():
+    with (
+        patch.object(db, "client", MagicMock()),
+        patch.object(
+            db,
+            "_run_sync",
+            new=AsyncMock(side_effect=RuntimeError("agent batch lookup unavailable")),
+        ),
+    ):
+        with pytest.raises(RuntimeError, match="agent batch lookup unavailable"):
+            await db.get_agents_by_ids(["agent_123"])
