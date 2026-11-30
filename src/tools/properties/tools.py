@@ -405,6 +405,14 @@ class PropertySearchPage(BaseModel):
 	results: list[PropertySearchSummary]
 
 
+class SemanticPropertySearchPage(BaseModel):
+	"""Structured response for semantic property retrieval."""
+	total: int
+	query: str
+	results: list[PropertySearchSummary]
+	message: str | None = None
+
+
 class ListingAgentRecord(BaseModel):
 	"""Validated listing-agent fields returned with a property."""
 	model_config = ConfigDict(extra="ignore")
