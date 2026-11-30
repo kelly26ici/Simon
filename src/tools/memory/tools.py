@@ -191,7 +191,7 @@ async def _search_past_conversations(
             message_text = content
         lines.append(f"[{timestamp}] {role}: {message_text[:500]}")
 
-    history = "\\n".join(lines)
+    history = "\n".join(lines)
     logger.success("Past conversation retrieved | messages={}", len(messages))
     return {"status": "success", "history": history}
 
