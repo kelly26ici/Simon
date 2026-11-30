@@ -129,3 +129,18 @@ async def test_upsert_conversation_summary_rejects_empty_summary():
     with patch.object(db, "client", MagicMock()):
         with pytest.raises(ValueError, match="must not be empty"):
             await db.upsert_conversation_summary("254700000000", " ")
+
+
+
+@pytest.mark.asyncio
+async def test_upsert_conversation_summary_raises_when_no_primary_row_is_returned():
+    client = MagicMock()
+    client.table.return_value.upsert.return_value.select.return_value.execute.return_value.data = []
+    with (
+        patch.object(db, "client", client),
+        patch.object(db, "upsert_customer_profile", new=AsyncMock()) as backup,
+    ):
+        with pytest.raises(RuntimeError, match="summary upsert returned no row"):
+            await db.upsert_conversation_summary("254700000000", "Summary")
+
+    backup.assert_not_awaited()
