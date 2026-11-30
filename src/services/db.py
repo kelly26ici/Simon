@@ -491,7 +491,7 @@ class DatabaseClient:
         (array-contains-ALL). `furnished` is retained as a structured column.
         """
         if not self.client:
-            return []
+            raise RuntimeError("Supabase client is not configured; cannot search properties.")
 
         def _advanced_search():
             query = self.client.table("properties").select("*")
@@ -572,9 +572,9 @@ class DatabaseClient:
 
         try:
             return await self._run_sync(_advanced_search)
-        except Exception as exc:
-            logger.exception("Error in search_properties_advanced: {}", exc)
-            return []
+        except Exception:
+            logger.exception("Advanced property search failed.")
+            raise
 
     async def delete_property(self, property_id: str) -> bool:
         """Delete a property by UUID from both Supabase and the Qdrant vector index."""
