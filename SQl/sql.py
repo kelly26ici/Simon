@@ -97,13 +97,17 @@ async def seed_all():
         if not images:
             continue
         match = by_fingerprint.get(_fingerprint(row))
-        if match and match.get("id"):
-            attached_images = await db.add_property_images(str(match["id"]), images)
-            if len(attached_images) != len(images):
-                raise RuntimeError(
-                    f"Expected {len(images)} property images to be saved, got {len(attached_images)}."
-                )
-            attached += len(attached_images)
+        if match is None:
+            raise RuntimeError(
+                f"Saved property row could not be matched to source listing: {row['title']!r}."
+            )
+        property_id = match["id"]
+        attached_images = await db.add_property_images(str(property_id), images)
+        if len(attached_images) != len(images):
+            raise RuntimeError(
+                f"Expected {len(images)} property images to be saved, got {len(attached_images)}."
+            )
+        attached += len(attached_images)
     logger.success(f"Attached {attached} property image records.")
 
     # 5. Seed developer / test profile
