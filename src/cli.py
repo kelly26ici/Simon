@@ -157,7 +157,12 @@ async def cmd_chat(phone: str = "254706716616"):
 
         print("\n[Simon is thinking & using tools...]\n")
         try:
-            response = await ask_llm(history, customer_context=context)
+            response = await ask_llm(
+                history,
+                customer_context=context,
+                customer_phone=phone,
+                channel="cli",
+            )
             output_text = getattr(response, "output_text", "") or "I am having trouble answering right now."
             await append_message(phone, "assistant", output_text)
             print(f"Simon:\n{output_text}")
