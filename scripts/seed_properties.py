@@ -373,17 +373,17 @@ async def seed():
         try:
             row, images, agent = split_property_relations(prop)
             if agent:
-                arow = await db.upsert_agent(agent)
-                if arow:
-                    row["agent_id"] = str(arow["id"])
-            saved = await db.upsert_property(row, on_conflict=PROPERTY_FINGERPRINT)
-            if saved and images:
-                await db.add_property_images(str(saved["id"]), images)
-            if saved:
-                inserted += 1
-                logger.success("Seeded: {}", prop["title"])
-            else:
-                logger.warning("Seed returned no data for: {}", prop["title"])
+                agent_row = await db.upsert_agent(agent)
+                row["agent_id"] = str(agent_row["id"])
+            saved_row = await db.upsert_property(row, on_conflict=PROPERTY_FINGERPRINT)
+            inserted += 1
+            if images:
+                attached_images = await db.add_property_images(str(saved_row["id"]), images)
+                if len(attached_images) != len(images):
+                    raise RuntimeError(
+                        f"Expected {len(images)} property images to be saved, got {len(attached_images)}."
+                    )
+            logger.success("Seeded: {}", prop["title"])
         except Exception:
             logger.exception("Failed to seed: {}", prop["title"])
 

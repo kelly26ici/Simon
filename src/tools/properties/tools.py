@@ -925,20 +925,21 @@ async def compare_properties(property_ids: List[str]) -> Dict[str, Any]:
 @registry.register("create_property", CreatePropertySchema)
 async def create_property(payload: CreatePropertySchema) -> Dict[str, Any]:
 	"""
-	Create or update a property listing in the database. The listing is then
-	immediately indexed in Qdrant so it appears in both structured and
-	semantic searches.
+	Create or update a property listing in the database. Image attachment and
+	Qdrant indexing are reported separately so a partial result is never described
+	as fully searchable.
 
 	The listing agent (if provided via the ``agent`` object or ``agent_id``)
 	is find-or-created in the normalized ``agents`` table and linked by
 	``agent_id``; the image gallery is stored in the ordered ``property_images``
 	table.
 
-	Use this tool when a customer or agent provides property details that should
-	be added to the live listings — e.g. a new home for sale, a rental
-	available for rent, or updating an existing listing's price/amenities.
+	Use this tool only for an authenticated staff member adding or updating
+	a live listing — e.g. a new home for sale, a rental available for rent, or
+	an existing listing's price/amenities. Customer requests cannot authorize
+	property writes by themselves.
 
-	Returns the new property's UUID and a success confirmation.
+	Returns the new property's UUID and either a full-success or partial-success outcome.
 	"""
 	# mode="json" serializes enum values (PropertyType/ListingType/PricePeriod)
 	# to their string values so the Supabase client inserts valid enum text.
@@ -949,47 +950,63 @@ async def create_property(payload: CreatePropertySchema) -> Dict[str, Any]:
 	agent_id = prop_data.pop("agent_id", None)
 	if agent_obj and not agent_id:
 		agent_row = await db.upsert_agent(agent_obj)
-		if agent_row:
-			agent_id = str(agent_row.get("id"))
+		if agent_row is None:
+			raise RuntimeError("Supabase did not return the listing-agent record after saving it.")
+		agent_id = str(agent_row["id"])
 	if agent_id:
 		prop_data["agent_id"] = str(agent_id)
 
 	# ── Images (stored in `property_images`, not on the property row) ────
-	images = prop_data.pop("images", None)
+	images = prop_data.pop("images", None) or []
 
-	logger.info("Creating property | title='{}' type={} listing={}", prop_data.get("title"), prop_data.get("property_type"), prop_data.get("listing_type"))
+	logger.info("Creating property | title='{}' type={} listing={}", prop_data["title"], prop_data["property_type"], prop_data["listing_type"])
 
 	result = await db.upsert_property(
 		prop_data,
 		on_conflict="title,location,price,listing_type,property_type,price_period",
 	)
-	if not result:
-		logger.error("Failed to create property '{}' in Supabase", prop_data.get("title"))
-		return {
-			"error": "Failed to create property. The database may be unavailable.",
-			"hint": "Ask the customer to try again later or contact support.",
-		}
+	if result is None:
+		raise RuntimeError("Supabase did not return the property row after saving it.")
+	prop_id = str(result["id"])
 
-	prop_id = str(result.get("id"))
-
-	# Attach the image gallery (first image becomes featured if none flagged).
+	warnings: list[str] = []
+	images_attached: bool | None = None
 	if images:
-		await db.add_property_images(prop_id, images)
+		images_attached = False
+		try:
+			attached_images = await db.add_property_images(prop_id, images)
+			images_attached = len(attached_images) == len(images)
+			if not images_attached:
+				warnings.append(
+					f"Expected {len(images)} property images to be saved, but the database returned {len(attached_images)}."
+				)
+		except Exception:
+			logger.exception("Property row saved but image attachment failed | property_id={}", prop_id)
+			warnings.append("The property was saved, but its image gallery could not be attached.")
 
-	# Real-time Qdrant indexing so the property appears in semantic search
+	# Indexing is a separate best-effort operation after the database write.
+	# Report its status explicitly so a saved listing is not misrepresented as searchable.
 	try:
 		indexed = await index_property(prop_id)
-		if not indexed:
-			logger.warning("Property {} created in DB but Qdrant indexing failed", prop_id)
-	except Exception as exc:
-		logger.warning("Qdrant indexing error for property {}: {}", prop_id, exc)
+	except Exception:
+		logger.exception("Property row saved but Qdrant indexing raised an error | property_id={}", prop_id)
+		indexed = False
+	if not indexed:
+		warnings.append("The property was saved, but semantic search indexing did not complete.")
 
-	logger.success("Property created and indexed | id={} title='{}'", prop_id, prop_data.get("title"))
+	status = "partial_success" if warnings else "success"
+	logger.log("SUCCESS" if not warnings else "WARNING", "Property write completed | id={} status={}", prop_id, status)
 	return {
-		"status": "success",
+		"status": status,
 		"property_id": prop_id,
-		"title": prop_data.get("title"),
+		"title": prop_data["title"],
 		"agent_id": agent_id,
-		"images_attached": bool(images),
-		"message": f"Property '{prop_data.get('title')}' has been created and is now searchable.",
+		"images_attached": images_attached,
+		"index_status": "indexed" if indexed else "not_indexed",
+		"warnings": warnings,
+		"message": (
+			f"Property '{prop_data['title']}' was saved and is searchable."
+			if not warnings
+			else f"Property '{prop_data['title']}' was saved, but some follow-up work did not complete."
+		),
 	}

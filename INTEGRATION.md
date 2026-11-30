@@ -1,4 +1,7 @@
 # Website Integration Reference (Technical)
+- The response includes `index_status`, `images_attached`, and `warnings`.
+  A saved row with a failed gallery or Qdrant follow-up is returned as
+  `created_with_warnings`, not represented as fully searchable.
 
 > 👋 This is the **technical reference** for connecting an external website to
 > **Simon agent**. For the plain-language, vibe-coder-friendly walkthrough (the
@@ -107,7 +110,7 @@ curl -X POST "https://samantha-nrev.onrender.com/api/properties/" \
 - `property_type` — one of: `house`, `apartment`, `land`, `commercial`,
   `townhouse`, `villa`, `cottage`, `penthouse`, `studio`
 - `listing_type` — `sale` or `rent`
-- `price` (number, > 0)
+- `price` (positive decimal amount in KES; decimal precision is preserved when persisted)
 - `location` (string, ≥2 chars)
 
 **Optional — core fields:**
@@ -142,14 +145,16 @@ curl -X POST "https://samantha-nrev.onrender.com/api/properties/" \
 
 - Simon upserts the row into **Supabase** (`properties` table). Re-submitting
   the same `title + location + price + listing_type + property_type +
-  price_period` updates the existing row in place (no duplicates).
+  price_period` updates the existing row in place (no duplicates). Decimal
+  prices are serialized without converting them through binary floats.
 - The `agent` (if given) is find-or-created in the `agents` table and linked via
   `agent_id`; the `images` gallery is stored in `property_images` (featured
   first).
-- The property is **immediately indexed into Qdrant**, so it appears in both
-  `semantic_search_properties` (natural-language) and `search_properties`
-  (structured filters) within seconds.
-- Returns `{"id": "<uuid>", "status": "created", "title": "..."}` with HTTP 201.
+- Qdrant indexing is attempted after the database write. The response reports
+  `index_status`, `images_attached`, and `warnings`; a saved row with failed
+  gallery/index follow-up is returned as `created_with_warnings`, not claimed
+  to be fully searchable.
+- Returns the created property ID and explicit follow-up status with HTTP 201.
 
 ### From your website
 
