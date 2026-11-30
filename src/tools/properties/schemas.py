@@ -232,3 +232,13 @@ class ComparePropertiesSchema(BaseModel):
 		description="List of 2-4 property UUIDs to compare. Get these IDs from "
 					"search_properties or semantic_search_properties results.",
 	)
+
+	@field_validator("property_ids")
+	@classmethod
+	def normalize_property_ids(cls, values: List[str]) -> List[str]:
+		normalized = [value.strip() for value in values]
+		if any(not value for value in normalized):
+			raise ValueError("property_ids must not contain blank values.")
+		if len(set(normalized)) != len(normalized):
+			raise ValueError("property_ids must be unique.")
+		return normalized
