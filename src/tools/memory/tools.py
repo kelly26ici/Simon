@@ -18,10 +18,9 @@ from src.tools.runtime_context import (
 
 async def _save_customer_fact(phone_number: str, payload: SaveCustomerFactSchema) -> dict:
     """Persist a validated customer fact for a trusted customer identity."""
-    field_name, field_val = payload.get_field_and_value()
-    await db.upsert_customer_profile(phone_number, {field_name: field_val})
-    logger.success("Customer fact saved | field='{}'", field_name)
-    return {"status": "success", "message": f"Saved {field_name}."}
+    await db.upsert_customer_profile(phone_number, {payload.field: payload.value})
+    logger.success("Customer fact saved | field='{}'", payload.field)
+    return {"status": "success", "message": f"Saved {payload.field}."}
 
 
 @tool(args_schema=SaveCustomerFactInput)
