@@ -1,6 +1,7 @@
 # src/messages/chats/text_handler.py
 
 from datetime import datetime, timezone
+from decimal import Decimal, InvalidOperation
 import json
 import re
 from loguru import logger
@@ -70,21 +71,37 @@ def _extract_retry_after(exc: Exception) -> str | None:
 
 
 
-def _has_explicit_payment_request(user_text: str) -> bool:
-    """Allow payment initiation only for a current, explicit STK request with an amount."""
+def _explicit_stk_amount(user_text: str) -> int | None:
+    """Return one unambiguous whole-KES amount for an explicit current STK request."""
     action = re.search(
         r"\b(send|initiate|trigger|start)\b.{0,50}\b(stk[ -]?push|payment prompt)\b"
         r"|\b(stk[ -]?push|payment prompt)\b.{0,50}\b(send|initiate|trigger|start)\b",
         user_text,
         re.IGNORECASE,
     )
-    amount = re.search(
-        r"\b(?:KES|KSH|KSHS)\s*[0-9][0-9,]*(?:\.[0-9]{1,2})?"
-        r"|\b[0-9][0-9,]*(?:\.[0-9]{1,2})?\s*(?:KES|KSH|KSHS)\b",
-        user_text,
+    if not action:
+        return None
+
+    amount_pattern = re.compile(
+        r"\b(?:KES|KSHS?)\s*([0-9][0-9,]*)(?:\.([0-9]{1,2}))?"
+        r"|\b([0-9][0-9,]*)(?:\.([0-9]{1,2}))?\s*(?:KES|KSHS?)\b",
         re.IGNORECASE,
     )
-    return bool(action and amount)
+    amounts: list[int] = []
+    for match in amount_pattern.finditer(user_text):
+        whole = match.group(1) or match.group(3)
+        fraction = match.group(2) or match.group(4) or "0"
+        try:
+            amount = Decimal(f"{whole.replace(',', '')}.{fraction}")
+        except (InvalidOperation, AttributeError):
+            return None
+        if amount <= 0 or amount != amount.to_integral_value():
+            return None
+        amounts.append(int(amount))
+
+    if not amounts or len(set(amounts)) != 1:
+        return None
+    return amounts[0]
 
 
 def _customer_message_for_llm_error(exc: Exception) -> str:
@@ -146,6 +163,7 @@ async def handle_text(sender: str, msg: dict, phone_number_id: str | None = None
 
     history = await get_history(sender)
     customer_context = await _build_customer_context_string(sender)
+    payment_amount = _explicit_stk_amount(user_text)
 
     try:
         await send_typing_indicator(message_id, phone_number_id=phone_number_id)
@@ -163,7 +181,8 @@ async def handle_text(sender: str, msg: dict, phone_number_id: str | None = None
             customer_context=customer_context,
             customer_phone=sender,
             channel="whatsapp",
-            payment_authorized=_has_explicit_payment_request(user_text),
+            payment_authorized=payment_amount is not None,
+            payment_amount=payment_amount,
         )
     except (LLMRateLimitError, LLMAuthenticationError, LLMServiceUnavailableError, LLMError) as exc:
         # These are typed, known LLM failures — give the customer a specific message.
