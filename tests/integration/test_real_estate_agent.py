@@ -12,17 +12,16 @@ import src.tools  # noqa: F401
 from src.tools.registry import registry
 from src.tools.schedule_meeting import (
     ScheduleViewingSchema,
-    GetMyViewingsSchema,
     CancelViewingSchema,
     schedule_property_viewing,
     get_my_scheduled_viewings,
+    _get_my_scheduled_viewings,
     cancel_property_viewing,
 )
 from src.tools.finance import MortgageCalculatorSchema, calculate_mortgage
 from src.tools.properties.schemas import GetPropertyDetailsSchema
 from src.tools.properties.tools import get_property_details, search_properties, semantic_search_properties, compare_properties, create_property
-from src.tools.memory.tools import get_customer_preferences, check_payment_history, search_past_conversations
-from src.tools.schedule_meeting import get_my_scheduled_viewings
+from src.tools.memory.tools import get_customer_preferences, check_payment_history, search_past_conversations, _get_customer_preferences
 from src.messages.chats.text_handler import _build_customer_context_string
 from src.services.llm import _build_openai_messages
 
@@ -169,7 +168,7 @@ async def test_schedule_and_get_viewing():
         mock_db.get_customer_viewings = AsyncMock(return_value=[
             {"id": "viewing-uuid-1", "status": "confirmed", "viewing_date": "2026-08-22 14:00"}
         ])
-        get_res = await get_my_scheduled_viewings(GetMyViewingsSchema(customer_phone="254706716616"))
+        get_res = await _get_my_scheduled_viewings("254706716616")
         assert get_res["total"] == 1
         assert len(get_res["viewings"]) == 1
 
@@ -221,8 +220,7 @@ async def test_get_customer_preferences():
             "budget_range": "KES 20M - 40M",
             "preferred_area": "Westlands & Kilimani",
         })
-        payload = GetCustomerPreferencesSchema(phone_number="254706716616")
-        res = await get_customer_preferences(payload)
+        res = await _get_customer_preferences("254706716616")
         assert res["status"] == "success"
         assert res["profile"]["preferred_name"] == "Rex Kelly"
 
