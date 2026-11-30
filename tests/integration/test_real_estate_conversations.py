@@ -6,6 +6,7 @@ Simulates real customer conversations regarding Nairobi and Kangundo Road proper
 """
 
 import pytest
+from decimal import Decimal
 from src.configs.settings import SUPABASE_URL, SUPABASE_KEY
 
 requires_supabase = pytest.mark.skipif(
@@ -61,16 +62,16 @@ async def test_customer_asks_for_kilimani_rentals():
 async def test_customer_calculates_mortgage_and_affordability():
     """Customer asks: 'What are the monthly repayments for a 12M bungalow with 10% down?'"""
     payload = MortgageCalculatorSchema(
-        property_price=12_000_000.0,
-        down_payment_percentage=10.0,
-        interest_rate_annual=13.0,
+        property_price=Decimal("12000000.00"),
+        down_payment_percentage=Decimal("10.00"),
+        interest_rate_annual=Decimal("13.00"),
         loan_term_years=15,
     )
-    mortgage = await calculate_mortgage.ainvoke(payload.model_dump())
+    mortgage = await calculate_mortgage.ainvoke(payload.model_dump(mode="json"))
     assert mortgage["currency"] == "KES"
-    assert mortgage["down_payment"]["amount"] == 1_200_000.0
-    assert mortgage["loan_details"]["principal_loan_amount"] == 10_800_000.0
-    assert mortgage["loan_details"]["estimated_monthly_payment"] > 0
+    assert Decimal(mortgage["down_payment"]["amount"]) == Decimal("1200000.00")
+    assert Decimal(mortgage["loan_details"]["principal_loan_amount"]) == Decimal("10800000.00")
+    assert Decimal(mortgage["loan_details"]["estimated_monthly_payment"]) > Decimal("0")
     assert "repayment_summary" in mortgage
 
 
