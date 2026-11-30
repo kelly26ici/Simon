@@ -28,6 +28,7 @@ from src.services.llm import _build_openai_messages
 
 
 from src.tools.support import ContactSupportSchema, get_support_contact
+from src.tools.tavily import web_search
 
 
 @pytest.mark.asyncio
@@ -47,12 +48,15 @@ async def test_tool_registry_contains_real_estate_tools():
     assert "get_support_contact" not in names
     assert isinstance(get_support_contact, BaseTool)
     assert "create_property" in names
+    assert "web_search" not in names
+    assert isinstance(web_search, BaseTool)
 
     from src.services.agent import _registered_tools
 
     agent_tools = _registered_tools()
     assert any(tool.name == "calculate_mortgage" for tool in agent_tools)
     assert any(tool.name == "get_support_contact" for tool in agent_tools)
+    assert any(tool.name == "web_search" for tool in agent_tools)
 
 
 @pytest.mark.asyncio
