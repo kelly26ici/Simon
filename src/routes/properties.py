@@ -206,20 +206,19 @@ async def api_create_property(payload: CreatePropertySchema) -> Dict[str, Any]:
 	the ``agents`` table and linked via ``agent_id``; the image gallery is
 	stored in ``property_images``.
 	"""
-	data = payload.model_dump(exclude_none=True)
+	data = payload.model_dump(exclude_none=True, mode="json")
 
 	# --- Agent (normalized into `agents`, linked by agent_id) ---
 	agent_obj = data.pop("agent", None)
 	agent_id = data.pop("agent_id", None)
-	if agent_obj:
+	if agent_obj and not agent_id:
 		agent_row = await db.upsert_agent(agent_obj)
-		if agent_row:
-			agent_id = str(agent_row.get("id"))
+		agent_id = str(agent_row["id"])
 	if agent_id:
 		data["agent_id"] = str(agent_id)
 
 	# --- Images (stored in `property_images`, not on the property row) ---
-	images = data.pop("images", None)
+	images = data.pop("images", None) or []
 
 	prop_data = {k: v for k, v in data.items() if k not in {"agent", "agent_id"}}
 	prop_data.update({"agent_id": agent_id} if agent_id else {})
@@ -228,22 +227,44 @@ async def api_create_property(payload: CreatePropertySchema) -> Dict[str, Any]:
 		prop_data,
 		on_conflict="title,location,price,listing_type,property_type,price_period",
 	)
-	if not result:
-		raise HTTPException(status_code=500, detail="Failed to create property")
+	prop_id = str(result["id"])
 
-	prop_id = str(result.get("id"))
-
-	# Attach the image gallery (first image becomes featured if none flagged).
+	warnings: list[str] = []
+	images_attached = False
 	if images:
-		await db.add_property_images(prop_id, images)
+		try:
+			attached_images = await db.add_property_images(prop_id, images)
+			images_attached = len(attached_images) == len(images)
+			if not images_attached:
+				warnings.append(
+					f"Expected {len(images)} property images to be saved, but the database returned {len(attached_images)}."
+				)
+		except Exception:
+			logger.exception("API property row saved but image attachment failed | property_id={}", prop_id)
+			warnings.append("The property was saved, but its image gallery could not be attached.")
 
 	try:
-		await index_property(prop_id)
-	except Exception as exc:
-		logger.warning("Qdrant indexing failed for new property {}: {}", prop_id, exc)
+		indexed = await index_property(prop_id)
+	except Exception:
+		logger.exception("API property row saved but Qdrant indexing failed | property_id={}", prop_id)
+		indexed = False
+	if not indexed:
+		warnings.append("The property was saved, but semantic search indexing did not complete.")
 
-	logger.info("API: property created | id={} title='{}'", prop_id, prop_data.get("title"))
-	return {"id": prop_id, "status": "created", "title": prop_data.get("title")}
+	logger.info(
+		"API: property write completed | id={} status={} index_status={}",
+		prop_id,
+		"created_with_warnings" if warnings else "created",
+		"indexed" if indexed else "not_indexed",
+	)
+	return {
+		"id": prop_id,
+		"status": "created_with_warnings" if warnings else "created",
+		"title": prop_data["title"],
+		"images_attached": images_attached,
+		"index_status": "indexed" if indexed else "not_indexed",
+		"warnings": warnings,
+	}
 
 
 # ── Authenticated: Delete ───────────────────────────────────────────────────
