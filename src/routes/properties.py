@@ -201,10 +201,9 @@ async def api_get_property(property_id: str) -> Dict[str, Any]:
 async def api_create_property(payload: CreatePropertySchema) -> Dict[str, Any]:
 	"""Create a new property listing. Requires admin authentication.
 
-	The listing is upserted into Supabase and immediately indexed in Qdrant
-	for semantic search. The listing agent (if provided) is find-or-created in
-	the ``agents`` table and linked via ``agent_id``; the image gallery is
-	stored in ``property_images``.
+	The listing is upserted into Supabase. Image attachment and Qdrant
+	indexing are reported separately in the response so partial completion is
+	explicit to API clients.
 	"""
 	data = payload.model_dump(exclude_none=True, mode="json")
 
