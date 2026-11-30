@@ -18,7 +18,31 @@ async def test_create_viewing_when_no_client():
 
 
 @pytest.mark.asyncio
-async def test_get_customer_viewings_when_no_client():
+async def test_get_customer_viewings_without_client_raises():
     with patch.object(db, "client", None):
-        res = await db.get_customer_viewings("254700000000")
-        assert res == []
+        with pytest.raises(RuntimeError, match="Supabase client is not configured"):
+            await db.get_customer_viewings("254700000000")
+
+
+
+@pytest.mark.asyncio
+async def test_get_customer_viewings_returns_empty_when_no_rows_match():
+    mock_client = MagicMock()
+    query = mock_client.table.return_value.select.return_value.eq.return_value
+    query.order.return_value.execute.return_value.data = []
+
+    with patch.object(db, "client", mock_client):
+        result = await db.get_customer_viewings("254700000000")
+
+    assert result == []
+
+
+@pytest.mark.asyncio
+async def test_get_customer_viewings_propagates_query_errors():
+    mock_client = MagicMock()
+    query = mock_client.table.return_value.select.return_value.eq.return_value
+    query.order.return_value.execute.side_effect = RuntimeError("viewing query unavailable")
+
+    with patch.object(db, "client", mock_client):
+        with pytest.raises(RuntimeError, match="viewing query unavailable"):
+            await db.get_customer_viewings("254700000000")
