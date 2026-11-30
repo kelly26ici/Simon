@@ -1,4 +1,3 @@
-import os
 import asyncio
 from typing import List
 
@@ -7,17 +6,17 @@ from loguru import logger
 
 from src.clients.httpx_client import get_http_client
 from src.configs.settings import (
+    CLOUDFLARE_ACCOUNT_ID,
+    CLOUDFLARE_API_TOKEN,
     OPENROUTER_API_KEY,
 )
 
-CLOUDFLARE_ACCOUNT_ID = os.getenv("CLOUDFLARE_ACCOUNT_ID")
-CLOUDFLARE_API_TOKEN = os.getenv("CLOUDFLARE_API_TOKEN")
 CLOUDFLARE_API_URL = (
     f"https://api.cloudflare.com/client/v4/accounts/{CLOUDFLARE_ACCOUNT_ID}"
     "/ai/run/@cf/qwen/qwen3-embedding-0.6b"
 ) if CLOUDFLARE_ACCOUNT_ID else ""
 
-BATCH_SIZE = 20  # Cloudflare free-tier per-request limit
+BATCH_SIZE = 20
 
 
 async def _embed_batch_cloudflare(batch: list[str]) -> List[List[float]]:
@@ -44,22 +43,20 @@ async def _embed_batch_cloudflare(batch: list[str]) -> List[List[float]]:
 
 
 async def get_embeddings(text_chunks: list[str]) -> List[List[float]]:
-    """Generates 1024-dimensional embeddings for a list of strings with auto-batching."""
+    """Generate 1024-dimensional embeddings for a list of strings with batching."""
     if not text_chunks:
         return []
 
-    # Clean text chunks
-    cleaned = [t.strip() for t in text_chunks if t and t.strip()]
+    cleaned = [text.strip() for text in text_chunks if text and text.strip()]
     if not cleaned:
         return []
 
     all_embeddings: List[List[float]] = []
 
-    # 1. Try Cloudflare Workers AI with batching
     if CLOUDFLARE_ACCOUNT_ID and CLOUDFLARE_API_TOKEN:
         try:
-            for i in range(0, len(cleaned), BATCH_SIZE):
-                batch = cleaned[i : i + BATCH_SIZE]
+            for index in range(0, len(cleaned), BATCH_SIZE):
+                batch = cleaned[index : index + BATCH_SIZE]
                 batch_embeddings = await _embed_batch_cloudflare(batch)
                 all_embeddings.extend(batch_embeddings)
             return all_embeddings
@@ -68,4 +65,3 @@ async def get_embeddings(text_chunks: list[str]) -> List[List[float]]:
 
     logger.error("No embedding backend succeeded for {} text chunks", len(text_chunks))
     return []
-

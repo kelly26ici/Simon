@@ -1,155 +1,167 @@
-# src/configs/settings.py
+"""Typed application settings for Simon.
 
-import os
-from dotenv import load_dotenv
+OS environment variables take precedence over the optional .env file.
+Uppercase module-level names remain as a compatibility facade while
+application modules migrate to the typed settings object.
+"""
+from __future__ import annotations
 
-#======================================================
-#                      BODY
-#======================================================
+from pathlib import Path
+from typing import Literal
 
-
-load_dotenv(override=True)
-
-
-#======================================================
-#                      LLMS
-#======================================================
+from pydantic import AnyHttpUrl, Field, RedisDsn, SecretStr
+from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
-GROQ_API_KEY = os.getenv("GROQ_API_KEY")
+class SimonSettings(BaseSettings):
+    """Validated configuration for the Simon application."""
 
-# Speech-to-Text model used by the audio transcriber (Groq).
-# Configurable via environment, defaults to whisper-large-v3.
-GROQ_STT_MODEL = os.getenv("GROQ_STT_MODEL", "whisper-large-v3")
+    model_config = SettingsConfigDict(
+        env_file=".env",
+        env_file_encoding="utf-8",
+        env_ignore_empty=True,
+        extra="ignore",
+        case_sensitive=True,
+        populate_by_name=True,
+        validate_default=True,
+    )
 
-GEMINI_API_KEY = os.getenv("GEMINI_API_KEY")
+    groq_api_key: SecretStr | None = Field(default=None, validation_alias="GROQ_API_KEY")
+    groq_stt_model: str = Field(default="whisper-large-v3", min_length=1, validation_alias="GROQ_STT_MODEL")
+    gemini_api_key: SecretStr | None = Field(default=None, validation_alias="GEMINI_API_KEY")
+    nvidia_api_key: SecretStr | None = Field(default=None, validation_alias="NVIDIA_API_KEY")
+    openrouter_api_key: SecretStr | None = Field(default=None, validation_alias="OPENROUTER_API_KEY")
+    llm_provider: str = Field(default="", validation_alias="LLM_PROVIDER")
+    llm_base_url: AnyHttpUrl | None = Field(default=None, validation_alias="LLM_BASE_URL")
+    llm_api_key: SecretStr | None = Field(default=None, validation_alias="LLM_API_KEY")
+    llm_model: str = Field(default="", validation_alias="LLM_MODEL")
+    llm_temperature: float = Field(default=0.7, ge=0.0, le=2.0, validation_alias="LLM_TEMPERATURE")
+    llm_max_output_tokens: int = Field(default=4096, gt=0, validation_alias="LLM_MAX_OUTPUT_TOKENS")
+    llm_max_tool_iterations: int = Field(default=10, gt=0, validation_alias="LLM_MAX_TOOL_ITERATIONS")
 
-_raw_nvidia_key = os.getenv("NVIDIA_API_KEY")
-# If GEMINI_API_KEY holds an nvapi-* key and NVIDIA_API_KEY is empty/invalid, fallback automatically
-if not _raw_nvidia_key and GEMINI_API_KEY and GEMINI_API_KEY.startswith("nvapi-"):
-    NVIDIA_API_KEY = GEMINI_API_KEY
-else:
-    NVIDIA_API_KEY = _raw_nvidia_key
+    simon_staff_phone_numbers: str = Field(default="", validation_alias="SIMON_STAFF_PHONE_NUMBERS")
 
-OPENROUTER_API_KEY = os.getenv("OPENROUTER_API_KEY")
+    meta_verify_token: SecretStr | None = Field(default=None, validation_alias="META_VERIFY_TOKEN")
+    meta_app_secret: SecretStr | None = Field(default=None, validation_alias="META_APP_SECRET")
+    meta_access_token: SecretStr | None = Field(default=None, validation_alias="META_ACCESS_TOKEN")
+    meta_phone_number_id: str = Field(default="", validation_alias="META_PHONE_NUMBER_ID")
+    meta_graph_api_version: str = Field(default="v23.0", min_length=1, validation_alias="META_GRAPH_API_VERSION")
+    meta_graph_base_url: AnyHttpUrl = Field(default="https://graph.facebook.com", validation_alias="META_GRAPH_BASE_URL")
+    local_dev: bool = Field(default=False, validation_alias="LOCAL_DEV")
+    cors_allowed_origins: str = Field(default="*", validation_alias="CORS_ALLOWED_ORIGINS")
 
-LLM_PROVIDER = os.getenv("LLM_PROVIDER", "")
-LLM_BASE_URL = os.getenv("LLM_BASE_URL", "")
-LLM_API_KEY = os.getenv("LLM_API_KEY", "")
-LLM_MODEL = os.getenv("LLM_MODEL", "")
-LLM_TEMPERATURE = os.getenv("LLM_TEMPERATURE", "0.7")
+    max_history: int = Field(default=10, gt=0, validation_alias="MAX_HISTORY")
+    conversation_ttl_seconds: int = Field(default=7 * 24 * 3600, gt=0, validation_alias="CONVERSATION_TTL_SECONDS")
+    whatsapp_max_message_length: int = Field(default=4096, gt=0, le=4096, validation_alias="WHATSAPP_MAX_MESSAGE_LENGTH")
+    whatsapp_table_mode: Literal["text", "image"] = Field(default="text", validation_alias="WHATSAPP_TABLE_MODE")
+    whatsapp_format_debug: bool = Field(default=False, validation_alias="WHATSAPP_FORMAT_DEBUG")
 
-# Comma-separated trusted WhatsApp/CLI senders allowed to manage property listings.
-SIMON_STAFF_PHONE_NUMBERS = os.getenv("SIMON_STAFF_PHONE_NUMBERS", "")
+    qdrant_api_key: SecretStr | None = Field(default=None, validation_alias="QDRANT_API_KEY")
+    qdrant_url: AnyHttpUrl = Field(
+        default="https://a0b2e76d-24c4-4b21-85c5-e073d161e431.europe-west3-0.gcp.cloud.qdrant.io",
+        validation_alias="QDRANT_URL",
+    )
 
-#======================================================
-#                    WHATSAPP
-#======================================================
+    mpesa_base_url: AnyHttpUrl = Field(default="https://sandbox.safaricom.co.ke", validation_alias="MPESA_BASE_URL")
+    consumer_secret: SecretStr | None = Field(default=None, validation_alias="CONSUMER_SECRET")
+    consumer_key: SecretStr | None = Field(default=None, validation_alias="CONSUMER_KEY")
+    passkey: SecretStr | None = Field(default=None, validation_alias="PASSKEY")
+    shortcode: str | None = Field(default=None, validation_alias="SHORTCODE")
+    callback_url: AnyHttpUrl | None = Field(default=None, validation_alias="CALLBACK_URL")
+    mpesa_webhook_secret: SecretStr | None = Field(default=None, validation_alias="MPESA_WEBHOOK_SECRET")
 
+    redis_url: RedisDsn = Field(default="redis://localhost:6379", validation_alias="REDIS_URL")
+    supabase_url: AnyHttpUrl | None = Field(default=None, validation_alias="SUPABASE_URL")
+    supabase_key: SecretStr | None = Field(default=None, validation_alias="SUPABASE_KEY")
 
-META_VERIFY_TOKEN=os.getenv("META_VERIFY_TOKEN", "")
+    tavily_api_key: SecretStr | None = Field(default=None, validation_alias="TAVILY_API_KEY")
+    cloudflare_account_id: str | None = Field(default=None, validation_alias="CLOUDFLARE_ACCOUNT_ID")
+    cloudflare_api_token: SecretStr | None = Field(default=None, validation_alias="CLOUDFLARE_API_TOKEN")
+    render_base_url: AnyHttpUrl = Field(default="https://samantha-nrev.onrender.com", validation_alias="RENDER_BASE_URL")
 
-META_APP_SECRET=os.getenv("META_APP_SECRET", "")
+    samantha_web_api_key: SecretStr | None = Field(default=None, validation_alias="SAMANTHA_WEB_API_KEY")
+    telegram_bot_token: SecretStr | None = Field(default=None, validation_alias="TELEGRAM_BOT_TOKEN")
+    simon_chat_id: str = Field(default="", validation_alias="SIMON_CHAT_ID")
 
-META_ACCESS_TOKEN=os.getenv("META_ACCESS_TOKEN", "")
+    log_level: Literal["TRACE", "DEBUG", "INFO", "SUCCESS", "WARNING", "ERROR", "CRITICAL"] = Field(
+        default="INFO",
+        validation_alias="LOG_LEVEL",
+    )
+    log_file: Path | None = Field(default=Path("logs/simon.log"), validation_alias="LOG_FILE")
 
-META_PHONE_NUMBER_ID=os.getenv("META_PHONE_NUMBER_ID", "")
-
-META_GRAPH_API_VERSION=os.getenv("META_GRAPH_API_VERSION", "v23.0")
-
-META_GRAPH_BASE_URL=os.getenv("META_GRAPH_BASE_URL", "https://graph.facebook.com")
-
-MAX_HISTORY = int(os.getenv("MAX_HISTORY", "10"))
-
-# How long a conversation's Redis history key lives without activity before
-# automatic eviction. When a customer goes silent for this many days, the
-# next message starts a fresh context window. The full history is preserved
-# in Supabase conversation_messages if it was ever persisted.
-CONVERSATION_TTL_SECONDS = int(os.getenv("CONVERSATION_TTL_SECONDS", str(7 * 24 * 3600)))  # 7 days
-
-
-#======================================================
-#                     FORMATTING
-#======================================================
-
-# Maximum characters per WhatsApp text message (WhatsApp Cloud API limit is 4096).
-WHATSAPP_MAX_MESSAGE_LENGTH = int(os.getenv("WHATSAPP_MAX_MESSAGE_LENGTH", "4096"))
-
-# How to render Markdown tables in WhatsApp:
-#   "text"  — convert to a plain-text aligned grid (default)
-#   "image" — render as an image (requires Pillow; falls back to text if unavailable)
-WHATSAPP_TABLE_MODE = os.getenv("WHATSAPP_TABLE_MODE", "text")
-
-# When True, the formatter logs debug info about each transformation.
-WHATSAPP_FORMAT_DEBUG = os.getenv("WHATSAPP_FORMAT_DEBUG", "false").lower() in ("1", "true", "yes")
-
-
-#======================================================
-#                     QDRANT                          #
-#======================================================
-
-
-QDRANT_API_KEY = os.getenv("QDRANT_API_KEY")
-
-QDRANT_URL = os.getenv(
-    "QDRANT_URL",
-    "https://a0b2e76d-24c4-4b21-85c5-e073d161e431.europe-west3-0.gcp.cloud.qdrant.io",
-)
-
-
-#======================================================
-#                     MPESA
-#======================================================
-
-MPESA_BASE_URL = "https://sandbox.safaricom.co.ke"  #I'll switch to https://api.safaricom.co.ke at go-live
-
-CONSUMER_SECRET=os.getenv("CONSUMER_SECRET")
-
-CONSUMER_KEY=os.getenv("CONSUMER_KEY")
-
-PASSKEY=os.getenv("PASSKEY")
-
-SHORTCODE=os.getenv("SHORTCODE")
-
-CALLBACK_URL=os.getenv("CALLBACK_URL")
-
-MPESA_WEBHOOK_SECRET = os.getenv("MPESA_WEBHOOK_SECRET")
+    @property
+    def cors_origins(self) -> list[str]:
+        """Return non-empty CORS origins from the comma-separated setting."""
+        return [origin for raw in self.cors_allowed_origins.split(",") if (origin := raw.strip())]
 
 
-#======================================================
-#                     REDIS
-#======================================================
-REDIS_URL=os.getenv("REDIS_URL", "redis://localhost:6379")
-
-#======================================================
-#                     SUPABASE
-#======================================================
-SUPABASE_URL=os.getenv("SUPABASE_URL", "")
-SUPABASE_KEY=os.getenv("SUPABASE_KEY", "")
-
-#======================================================
-#                     TOOLS
-#======================================================
+def _secret_value(value: SecretStr | None) -> str | None:
+    """Unwrap a secret only at legacy integration boundaries."""
+    return value.get_secret_value() if value is not None else None
 
 
-#TAVILY
-TAVILY_API_KEY=os.getenv("TAVILY_API_KEY")
+def _base_url(value: AnyHttpUrl | None, default: str = "") -> str:
+    """Convert a validated base URL to the string form expected by existing SDKs."""
+    return str(value).rstrip("/") if value is not None else default
 
 
-RENDER_BASE_URL=os.getenv("RENDER_BASE_URL", "https://samantha-nrev.onrender.com")
+settings = SimonSettings()
 
-#======================================================
-#                    WEB CHAT (external website widget)
-#======================================================
-# Optional API key that the embeddable chat widget sends as X-API-Key.
-# When set, POST /api/chat requires a matching key — protects the LLM from
-# abuse by arbitrary third-party sites. Share this value with website owners
-# you onboard (e.g. Damantha). Leave unset only for local development.
-SAMANTHA_WEB_API_KEY = os.getenv("SAMANTHA_WEB_API_KEY", "")
+# Backwards-compatible exports. New code should use the typed settings object.
+GROQ_API_KEY = _secret_value(settings.groq_api_key)
+GROQ_STT_MODEL = settings.groq_stt_model
+GEMINI_API_KEY = _secret_value(settings.gemini_api_key)
+NVIDIA_API_KEY = _secret_value(settings.nvidia_api_key)
+OPENROUTER_API_KEY = _secret_value(settings.openrouter_api_key)
 
-#======================================================
-#                    TELEGRAM
-#======================================================
-TELEGRAM_BOT_TOKEN = os.getenv("TELEGRAM_BOT_TOKEN", "")
-SIMON_CHAT_ID = os.getenv("SIMON_CHAT_ID", "")
+LLM_PROVIDER = settings.llm_provider
+LLM_BASE_URL = _base_url(settings.llm_base_url)
+LLM_API_KEY = _secret_value(settings.llm_api_key) or ""
+LLM_MODEL = settings.llm_model
+LLM_TEMPERATURE = str(settings.llm_temperature)
+LLM_MAX_OUTPUT_TOKENS = settings.llm_max_output_tokens
+LLM_MAX_TOOL_ITERATIONS = settings.llm_max_tool_iterations
 
+SIMON_STAFF_PHONE_NUMBERS = settings.simon_staff_phone_numbers
+
+META_VERIFY_TOKEN = _secret_value(settings.meta_verify_token) or ""
+META_APP_SECRET = _secret_value(settings.meta_app_secret) or ""
+META_ACCESS_TOKEN = _secret_value(settings.meta_access_token) or ""
+META_PHONE_NUMBER_ID = settings.meta_phone_number_id
+META_GRAPH_API_VERSION = settings.meta_graph_api_version
+META_GRAPH_BASE_URL = _base_url(settings.meta_graph_base_url)
+LOCAL_DEV = settings.local_dev
+CORS_ALLOWED_ORIGINS = settings.cors_allowed_origins
+
+MAX_HISTORY = settings.max_history
+CONVERSATION_TTL_SECONDS = settings.conversation_ttl_seconds
+WHATSAPP_MAX_MESSAGE_LENGTH = settings.whatsapp_max_message_length
+WHATSAPP_TABLE_MODE = settings.whatsapp_table_mode
+WHATSAPP_FORMAT_DEBUG = settings.whatsapp_format_debug
+
+QDRANT_API_KEY = _secret_value(settings.qdrant_api_key)
+QDRANT_URL = _base_url(settings.qdrant_url)
+
+MPESA_BASE_URL = _base_url(settings.mpesa_base_url)
+CONSUMER_SECRET = _secret_value(settings.consumer_secret)
+CONSUMER_KEY = _secret_value(settings.consumer_key)
+PASSKEY = _secret_value(settings.passkey)
+SHORTCODE = settings.shortcode
+CALLBACK_URL = str(settings.callback_url) if settings.callback_url is not None else None
+MPESA_WEBHOOK_SECRET = _secret_value(settings.mpesa_webhook_secret)
+
+REDIS_URL = str(settings.redis_url)
+SUPABASE_URL = _base_url(settings.supabase_url)
+SUPABASE_KEY = _secret_value(settings.supabase_key) or ""
+
+TAVILY_API_KEY = _secret_value(settings.tavily_api_key)
+CLOUDFLARE_ACCOUNT_ID = settings.cloudflare_account_id
+CLOUDFLARE_API_TOKEN = _secret_value(settings.cloudflare_api_token)
+RENDER_BASE_URL = _base_url(settings.render_base_url)
+
+SAMANTHA_WEB_API_KEY = _secret_value(settings.samantha_web_api_key) or ""
+TELEGRAM_BOT_TOKEN = _secret_value(settings.telegram_bot_token) or ""
+SIMON_CHAT_ID = settings.simon_chat_id
+
+LOG_LEVEL = settings.log_level
+LOG_FILE = str(settings.log_file) if settings.log_file is not None else None

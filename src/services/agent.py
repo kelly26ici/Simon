@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-import os
 import re
 from copy import copy
 from functools import lru_cache
@@ -35,14 +34,16 @@ from src.configs.settings import (
     LLM_MODEL,
     LLM_PROVIDER,
     LLM_TEMPERATURE,
+    LLM_MAX_OUTPUT_TOKENS,
+    LLM_MAX_TOOL_ITERATIONS,
     NVIDIA_API_KEY,
     SIMON_STAFF_PHONE_NUMBERS,
 )
 from src.tools.registry import registry
 
 
-MAX_OUTPUT_TOKENS = int(os.getenv("LLM_MAX_OUTPUT_TOKENS", "4096"))
-DEFAULT_MAX_TOOL_ITERATIONS = int(os.getenv("LLM_MAX_TOOL_ITERATIONS", "10"))
+MAX_OUTPUT_TOKENS = LLM_MAX_OUTPUT_TOKENS
+DEFAULT_MAX_TOOL_ITERATIONS = LLM_MAX_TOOL_ITERATIONS
 NVIDIA_BASE_URL = "https://integrate.api.nvidia.com/v1"
 
 IDENTITY_FIELDS = {
