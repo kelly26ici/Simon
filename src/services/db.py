@@ -1068,6 +1068,47 @@ class DatabaseClient:
             logger.exception("Failed to persist M-Pesa transaction.")
             raise
 
+    async def create_mpesa_transaction_if_absent(
+        self,
+        checkout_request_id: str,
+        data: Dict[str, Any],
+    ) -> Dict[str, Any]:
+        """Create a pending transaction without overwriting a callback that won the race."""
+        if not self.client:
+            raise RuntimeError("Supabase client is not configured; cannot create an M-Pesa transaction.")
+        if not checkout_request_id or not checkout_request_id.strip():
+            raise ValueError("checkout_request_id must not be empty.")
+        if "checkout_request_id" in data and data["checkout_request_id"] != checkout_request_id:
+            raise ValueError("Transaction payload checkout_request_id does not match the target record.")
+
+        payload = {"checkout_request_id": checkout_request_id.strip(), **data}
+
+        def _insert_if_absent():
+            response = (
+                self.client.table("mpesa_transactions")
+                .upsert(payload, ignore_duplicates=True)
+                .select("*")
+                .execute()
+            )
+            rows = response.data or []
+            return rows[0] if rows else None
+
+        try:
+            created = await self._run_sync(_insert_if_absent)
+            if created is not None:
+                return created
+
+            # A callback may have inserted the terminal transaction before the
+            # STK response handler writes its pending state. Read and return that
+            # existing row rather than overwriting it.
+            existing = await self.get_mpesa_transaction(checkout_request_id)
+            if existing is not None:
+                return existing
+            raise RuntimeError("M-Pesa transaction insert returned no row and no existing transaction was found.")
+        except Exception:
+            logger.exception("Failed to create M-Pesa transaction without overwriting an existing record.")
+            raise
+
     async def get_mpesa_transaction(self, checkout_request_id: str) -> Optional[Dict[str, Any]]:
         """Fetch a transaction; return None only when a successful query finds no row."""
         if not self.client:
