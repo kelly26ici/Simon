@@ -49,6 +49,7 @@ class DatabaseClient:
             raise RuntimeError("Supabase client is not configured; cannot save a customer profile.")
         if not whatsapp_id or not whatsapp_id.strip():
             raise ValueError("whatsapp_id must not be empty.")
+        whatsapp_id = whatsapp_id.strip()
         if not data:
             raise ValueError("Customer profile update must contain at least one field.")
 
@@ -104,6 +105,7 @@ class DatabaseClient:
             raise RuntimeError("Supabase client is not configured; cannot save a conversation summary.")
         if not whatsapp_id or not whatsapp_id.strip():
             raise ValueError("whatsapp_id must not be empty.")
+        whatsapp_id = whatsapp_id.strip()
         if not summary or not summary.strip():
             raise ValueError("Conversation summary must not be empty.")
 
