@@ -315,23 +315,25 @@ class DatabaseClient:
         self,
         property_data: Dict[str, Any],
         on_conflict: Optional[str] = None,
-    ) -> Optional[Dict[str, Any]]:
-        """Insert or update a property listing."""
+    ) -> Dict[str, Any]:
+        """Insert or update a property listing; propagate missing configuration and query failures."""
         if not self.client:
-            return None
+            raise RuntimeError("Supabase client is not configured; cannot save a property.")
 
         def _upsert():
             kwargs = {}
             if on_conflict:
                 kwargs["on_conflict"] = on_conflict
             response = self.client.table("properties").upsert(property_data, **kwargs).execute()
-            return response.data[0] if response.data else None
+            if not response.data:
+                raise RuntimeError("Supabase property upsert returned no row.")
+            return response.data[0]
 
         try:
             return await self._run_sync(_upsert)
-        except Exception as exc:
-            logger.exception("Failed to upsert property {}: {}", property_data.get("title"), exc)
-            return None
+        except Exception:
+            logger.exception("Failed to upsert property | title={}", property_data.get("title"))
+            raise
 
     async def upsert_properties_batch(
         self,
@@ -664,9 +666,12 @@ class DatabaseClient:
             return None
 
     async def add_property_images(self, property_id: str, images: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
-        """Attach an ordered image gallery (each dict: url, sort_order?, is_featured?)."""
-        if not self.client or not images:
+        """Attach an ordered image gallery; return an empty list only when none were supplied."""
+        if not images:
             return []
+        if not self.client:
+            raise RuntimeError("Supabase client is not configured; cannot save property images.")
+
         rows = [
             {
                 "property_id": property_id,
@@ -681,14 +686,18 @@ class DatabaseClient:
             rows[0]["is_featured"] = True
 
         def _insert():
-            res = self.client.table("property_images").upsert(rows, on_conflict="property_id,sort_order").execute()
-            return res.data or []
+            response = (
+                self.client.table("property_images")
+                .upsert(rows, on_conflict="property_id,sort_order")
+                .execute()
+            )
+            return response.data or []
 
         try:
             return await self._run_sync(_insert)
-        except Exception as exc:
-            logger.debug("add_property_images batch failed: {}", exc)
-            return []
+        except Exception:
+            logger.exception("Failed to save property images | property_id={}", property_id)
+            raise
 
     # ═══════════════════════════════════════════════════════════════════════════
     # Agents
@@ -738,7 +747,7 @@ class DatabaseClient:
         Returns the existing or freshly created agent row (with id).
         """
         if not self.client:
-            return None
+            raise RuntimeError("Supabase client is not configured; cannot save a listing agent.")
 
         allowed = {"first_name", "last_name", "email", "phone", "agency_name", "bio", "is_verified", "avatar_url"}
         base = {k: v for k, v in agent_data.items() if k in allowed and v is not None}
