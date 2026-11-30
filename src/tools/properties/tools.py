@@ -304,8 +304,8 @@ class PropertyDetailsRecord(BaseModel):
 	price_per_sqm: Decimal | None = None
 	bedrooms: int | None = None
 	bathrooms: int | None = None
-	square_meters: Decimal | None = None
-	lot_size_sqm: Decimal | None = None
+	square_meters: float | None = None
+	lot_size_sqm: float | None = None
 	plot_dimensions: str | None = None
 	land_size_raw: str | None = None
 	year_built: int | None = None
