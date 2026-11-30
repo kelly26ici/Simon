@@ -63,6 +63,24 @@ async def _mark_seen(checkout_request_id: str, trans_id: str | None = None) -> b
 
 
 @router.post("/callback/{secret}")
+async def _persist_callback_state(
+    checkout_request_id: str,
+    state: TransactionState,
+    result_desc: str,
+) -> None:
+    """Persist a terminal callback state best-effort without blocking Daraja's ACK."""
+    transaction_data = {
+        **(await transaction_store.get(checkout_request_id) or {}),
+        "state": state.value,
+        "result_desc": result_desc,
+    }
+    try:
+        await db.save_mpesa_transaction(checkout_request_id, transaction_data)
+    except Exception:
+        logger.exception("M-Pesa callback state could not be persisted to Supabase.")
+    await transaction_store.set(checkout_request_id, transaction_data)
+
+
 async def handle_stk_callback(secret: str, request: Request):
     """
     Daraja calls this asynchronously with the outcome of an STK push.
@@ -73,7 +91,7 @@ async def handle_stk_callback(secret: str, request: Request):
     _check_secret(secret)
 
     callback_data = await _parse_json_body(request)
-    logger.info("STK callback: {}", callback_data)
+    logger.info("Received STK callback.")
 
     ack = JSONResponse(content={"ResultCode": 0, "ResultDesc": "Received"})
 
@@ -82,15 +100,15 @@ async def handle_stk_callback(secret: str, request: Request):
     result_code = stk_callback.get("ResultCode")
 
     if not checkout_request_id:
-        logger.error("Callback missing CheckoutRequestID: {}", callback_data)
+        logger.error("STK callback is missing CheckoutRequestID.")
         return ack
 
     if result_code is None:
-        logger.error("Callback missing ResultCode: {}", callback_data)
-        await transaction_store.update(
+        logger.error("STK callback is missing ResultCode.")
+        await _persist_callback_state(
             checkout_request_id,
-            state=TransactionState.FAILED.value,
-            result_desc="Missing ResultCode in callback",
+            TransactionState.FAILED,
+            "Missing ResultCode in callback",
         )
         return ack
 
@@ -101,16 +119,18 @@ async def handle_stk_callback(secret: str, request: Request):
         if not await _mark_seen(checkout_request_id):
             logger.info("Duplicate STK callback ignored: {}", checkout_request_id)
             return ack
-        await transaction_store.update(checkout_request_id, state=state.value, result_desc=result_desc)
+        await _persist_callback_state(checkout_request_id, state, result_desc)
         return ack
 
     try:
         items = stk_callback["CallbackMetadata"]["Item"]
         metadata = {item["Name"]: item.get("Value") for item in items}
     except (KeyError, TypeError) as e:
-        logger.error("Malformed callback metadata: {} - payload: {}", e, callback_data)
-        await transaction_store.update(
-            checkout_request_id, state=TransactionState.FAILED.value, result_desc="Malformed callback"
+        logger.warning("Malformed STK callback metadata: {}", e)
+        await _persist_callback_state(
+            checkout_request_id,
+            TransactionState.FAILED,
+            "Malformed callback",
         )
         return ack
 
@@ -122,38 +142,27 @@ async def handle_stk_callback(secret: str, request: Request):
     amount = metadata.get("Amount")
     phone_number = metadata.get("PhoneNumber")
 
-    await transaction_store.update(
-        checkout_request_id,
-        state=TransactionState.SUCCESS.value,
-        mpesa_receipt=mpesa_receipt,
-        amount=amount,
-        phone_number=phone_number,
-        result_desc="Payment received",
-    )
+    transaction_data = {
+        **(await transaction_store.get(checkout_request_id) or {}),
+        "merchant_request_id": stk_callback.get("MerchantRequestID"),
+        "phone_number": phone_number,
+        "amount": amount,
+        "account_reference": metadata.get("AccountReference"),
+        "mpesa_receipt": mpesa_receipt,
+        "state": TransactionState.SUCCESS.value,
+        "result_desc": "Payment received",
+    }
 
-    # Best-effort durable write to Supabase so check_payment_history has
-    # data to query. Never block the Daraja ack — a DB failure here must not
-    # cause the callback to retry.
+    # Persist before updating the cache. If the pending-write handler is racing
+    # this callback, it will read the terminal DB state and cannot replace it
+    # with "pending". Daraja still receives its ACK even if Supabase fails.
     try:
-        await db.save_mpesa_transaction(
-            checkout_request_id,
-            {
-                "merchant_request_id": stk_callback.get("MerchantRequestID"),
-                "phone_number": phone_number,
-                "amount": amount,
-                "account_reference": metadata.get("AccountReference"),
-                "mpesa_receipt": mpesa_receipt,
-                "state": "success",
-                "result_desc": "Payment received",
-            },
-        )
-    except Exception as e:
-        logger.warning(
-            "STK success {} persisted to Redis but failed Supabase write: {}",
-            checkout_request_id, e,
-        )
+        await db.save_mpesa_transaction(checkout_request_id, transaction_data)
+    except Exception:
+        logger.exception("STK success callback could not be persisted to Supabase.")
+    await transaction_store.set(checkout_request_id, transaction_data)
 
-    logger.info("STK success: {} - {}", checkout_request_id, metadata)
+    logger.info("STK success callback processed | receipt_present={}", bool(mpesa_receipt))
     return ack
 
 
