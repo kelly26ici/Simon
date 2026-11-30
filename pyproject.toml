@@ -11,6 +11,7 @@ dependencies = [
     "groq>=1.6.0",
     "httpx>=0.28.1",
     "langchain>=1.5.2",
+    "langgraph>=1.2.24",
     "langchain-nvidia-ai-endpoints>=1.5.0",
     "langchain-openai>=1.1.0",
     "loguru>=0.7.3",
