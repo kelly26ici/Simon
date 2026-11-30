@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 from typing import Any, Dict, List, Optional
 import httpx
 from loguru import logger
@@ -49,7 +50,7 @@ async def get_simon_chat_id() -> Optional[str]:
         logger.debug("Could not fetch SIMON_CHAT_ID from DB: {}", exc)
 
     # 4. Environment
-    env_id = (SIMON_CHAT_ID).strip()
+    env_id = (os.getenv("SIMON_CHAT_ID") or SIMON_CHAT_ID).strip()
     if env_id:
         _cached_simon_chat_id = env_id
         return _cached_simon_chat_id
