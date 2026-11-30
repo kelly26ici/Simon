@@ -85,3 +85,42 @@ def test_semantic_search_schema_rejects_inverted_price_range():
             min_price=2_000_000,
             max_price=1_000_000,
         )
+
+
+@pytest.mark.asyncio
+async def test_semantic_search_properties_passes_structured_filters_to_qdrant():
+    with patch(
+        "src.tools.properties.tools.semantic_search",
+        new=AsyncMock(return_value=[]),
+    ) as semantic_search:
+        await semantic_search_properties.ainvoke(
+            {
+                "query": "A spacious villa close to schools",
+                "limit": 7,
+                "min_price": 10_000_000,
+                "max_price": 40_000_000,
+                "location": "Karen",
+                "city": "Nairobi",
+                "property_type": "villa",
+                "listing_type": "sale",
+                "price_period": "one_time",
+                "bedrooms": 4,
+                "country": "Kenya",
+            }
+        )
+
+    semantic_search.assert_awaited_once_with(
+        query="A spacious villa close to schools",
+        limit=7,
+        price_min=10_000_000,
+        price_max=40_000_000,
+        city="Nairobi",
+        location="Karen",
+        property_type="villa",
+        listing_type="sale",
+        price_period="one_time",
+        property_subtype=None,
+        town=None,
+        country="Kenya",
+        bedrooms=4,
+    )
