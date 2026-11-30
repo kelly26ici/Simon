@@ -39,3 +39,22 @@ async def test_search_properties_advanced_propagates_query_errors():
     ):
         with pytest.raises(RuntimeError, match="database unavailable"):
             await db.search_properties_advanced()
+
+
+def test_property_image_batch_without_client_raises():
+    with patch.object(db, "client", None):
+        with pytest.raises(RuntimeError, match="Supabase client is not configured"):
+            db._sync_get_property_images_batch(["prop_123"])
+
+
+def test_property_image_batch_query_errors_propagate():
+    query = MagicMock()
+    query.select.return_value.in_.return_value.order.return_value.order.return_value.execute.side_effect = (
+        RuntimeError("property image query unavailable")
+    )
+    client = MagicMock()
+    client.table.return_value = query
+
+    with patch.object(db, "client", client):
+        with pytest.raises(RuntimeError, match="property image query unavailable"):
+            db._sync_get_property_images_batch(["prop_123"])
