@@ -12,7 +12,8 @@ async def test_calculate_mortgage_standard():
         interest_rate_annual=13.5,
         loan_term_years=20,
     )
-    result = await calculate_mortgage(payload)
+    result = await calculate_mortgage.ainvoke(payload.model_dump())
+
     assert result["down_payment"]["amount"] == 2_000_000
     assert result["loan_details"]["principal_loan_amount"] == 8_000_000
     assert result["loan_details"]["estimated_monthly_payment"] > 0
