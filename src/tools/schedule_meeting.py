@@ -171,7 +171,6 @@ async def _get_my_scheduled_viewings(customer_phone: str) -> Dict[str, Any]:
     logger.success("Retrieved {} scheduled viewing(s).", len(viewings))
     return {
         "total": len(viewings),
-        "customer_phone": customer_phone,
         "viewings": viewings,
     }
 
