@@ -128,7 +128,7 @@ The customer-facing assistant runs through LangChain `create_agent`. NVIDIA mode
 1. Adds the system prompt from [`src/configs/prompts.py`](src/configs/prompts.py).
 2. Adds the current customer profile and confirmed-viewing context when available.
 3. Converts persisted conversation history into LangChain messages, retaining Step 5 reasoning metadata on assistant tool-call turns.
-4. Adapts the existing Pydantic ToolRegistry entries into LangChain structured tools without rewriting their handlers.
+4. Imports native LangChain tools directly and adapts the remaining Pydantic ToolRegistry entries into structured tools without rewriting their handlers.
 5. Runs the customer-facing agent through LangChain `create_agent`, which manages tool calls, tool results, and subsequent model turns.
 6. Applies model-call and tool-call limits to stop runaway agent execution.
 
@@ -171,7 +171,7 @@ Property creation is restricted to requests carrying a trusted `actor_role="staf
 
 ## Registered agent tools
 
-All tools are imported for side-effect registration in [`src/tools/__init__.py`](src/tools/__init__.py). Pydantic schemas define the JSON contract exposed to the LLM.
+Legacy registry-backed tools are imported for side-effect registration in [`src/tools/__init__.py`](src/tools/__init__.py). Native LangChain tools are imported explicitly by the agent. Pydantic schemas define the JSON contracts exposed to the LLM.
 
 ### Property search and comparison
 
