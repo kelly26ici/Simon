@@ -1103,6 +1103,29 @@ class DatabaseClient:
             # existing row rather than overwriting it.
             existing = await self.get_mpesa_transaction(checkout_request_id)
             if existing is not None:
+                # A failure callback can arrive before the STK response handler
+                # knows the customer phone and merchant metadata. Enrich missing
+                # fields without changing the state that the callback persisted.
+                enrichment = {
+                    key: value
+                    for key, value in payload.items()
+                    if key != "state" and existing.get(key) is None and value is not None
+                }
+                if enrichment:
+                    response = (
+                        self.client.table("mpesa_transactions")
+                        .update(enrichment)
+                        .eq("checkout_request_id", checkout_request_id.strip())
+                        .select("*")
+                        .execute()
+                    )
+                    rows = response.data or []
+                    if rows:
+                        return rows[0]
+                    refreshed = await self.get_mpesa_transaction(checkout_request_id)
+                    if refreshed is not None:
+                        return refreshed
+                    raise RuntimeError("Existing M-Pesa transaction disappeared while adding missing metadata.")
                 return existing
             raise RuntimeError("M-Pesa transaction insert returned no row and no existing transaction was found.")
         except Exception:
