@@ -125,8 +125,7 @@ async def notify_owner(payload: NotifyOwnerSchema) -> dict:
     ok = await send_telegram_message(full_text)
     if ok:
         logger.success(
-            "Owner notified via Telegram | phone={} message_len={}",
-            payload.phone_number,
+            "Owner notified via Telegram | message_len={}",
             len(full_text),
         )
         return {
@@ -135,8 +134,7 @@ async def notify_owner(payload: NotifyOwnerSchema) -> dict:
         }
 
     logger.warning(
-        "Telegram notification failed for phone={} — check TELEGRAM_BOT_TOKEN and owner /start",
-        payload.phone_number,
+        "Telegram notification failed — check TELEGRAM_BOT_TOKEN and owner /start",
     )
     return {
         "status": "failed",
