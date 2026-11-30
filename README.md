@@ -165,7 +165,7 @@ The NVIDIA integration uses `ChatNVIDIA` rather than a generic OpenAI-compatible
 
 Customer phone numbers are supplied by the WhatsApp request context and injected into the existing Pydantic tool payloads. Phone-number fields are omitted from the tool schemas shown to the model. The web channel has no trusted customer phone by default, so customer-specific tools requiring that identity are unavailable there.
 
-Property creation is restricted to requests carrying a trusted `actor_role="staff"` context. WhatsApp and CLI sender identities are checked against the server-side comma-separated `SIMON_STAFF_PHONE_NUMBERS` allowlist; the model cannot grant itself staff privileges. M-Pesa STK initiation is blocked unless the current inbound WhatsApp message explicitly requests an STK push or payment prompt and includes one unambiguous whole-KES amount. The amount submitted by the model must match it exactly. The web channel cannot initiate payments.
+Property creation is restricted to requests carrying a trusted `actor_role="staff"` context. WhatsApp and CLI sender identities are checked against the server-side comma-separated `SIMON_STAFF_PHONE_NUMBERS` allowlist; the model cannot grant itself staff privileges. M-Pesa STK initiation is blocked unless the current inbound WhatsApp message contains a clear affirmative request for an STK push or payment prompt and one unambiguous whole-KES amount. Negated, hypothetical, conditional, and information-seeking requests do not authorize a charge. The amount submitted by the model must match it exactly. The web channel cannot initiate payments.
 
 ---
 
