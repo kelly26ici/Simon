@@ -19,7 +19,6 @@ WEBSITE_URL = "https://realtorsroundtables.co.ke"
 EXECUTIVE_NAME = "Simon"
 EXECUTIVE_PHONE = "0701454854"
 EXECUTIVE_PHONE_INTL = "+254 701 454 854"
-EXECUTIVE_WHATSAPP = "https://wa.me/254701454854"
 EXECUTIVE_TEL = "tel:+254701454854"
 DEFAULT_EXECUTIVE_MESSAGE = (
     "Hello Simon, I'd like to inquire about properties at Realtors Round Tables."
