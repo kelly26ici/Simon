@@ -53,7 +53,6 @@ async def test_tool_registry_contains_real_estate_tools():
     assert isinstance(compare_properties, BaseTool)
     assert "create_property" not in names
     assert isinstance(create_property, BaseTool)
-    assert "create_property" in names
     assert "web_search" not in names
     assert isinstance(web_search, BaseTool)
 
