@@ -23,7 +23,7 @@ from langchain_core.messages import (
     SystemMessage,
     ToolMessage,
 )
-from langchain_core.tools import StructuredTool
+from langchain_core.tools import BaseTool, StructuredTool
 from langgraph.prebuilt import ToolRuntime
 from langchain_nvidia_ai_endpoints import ChatNVIDIA
 
@@ -175,12 +175,20 @@ def registry_tool_adapter(tool: Any) -> StructuredTool:
     )
 
 
-def _registered_tools() -> list[StructuredTool]:
-    # Importing src.tools performs the project's existing registration side effects.
+def _registered_tools() -> list[BaseTool]:
+    # Importing src.tools performs registration for tools not yet migrated.
     import src.tools  # noqa: F401
+    from src.tools.finance import calculate_mortgage
 
-    tools = [registry_tool_adapter(tool) for tool in registry.get_registered_tools()]
-    logger.info("Prepared {} existing Simon tools for LangChain", len(tools))
+    tools: list[BaseTool] = [
+        registry_tool_adapter(tool) for tool in registry.get_registered_tools()
+    ]
+    tools.append(calculate_mortgage)
+    logger.info(
+        "Prepared {} registry-backed tools and {} native LangChain tools",
+        len(tools) - 1,
+        1,
+    )
     return tools
 
 
