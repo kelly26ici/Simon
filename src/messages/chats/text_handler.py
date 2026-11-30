@@ -16,6 +16,7 @@ from src.services.llm import (
     LLMError,
 )
 from src.services.db import db
+from src.services.agent import is_staff_phone
 
 logger.add("logs/text_handler.log", rotation="100 MB")
 
@@ -181,6 +182,7 @@ async def handle_text(sender: str, msg: dict, phone_number_id: str | None = None
             customer_context=customer_context,
             customer_phone=sender,
             channel="whatsapp",
+            actor_role="staff" if is_staff_phone(sender) else "customer",
             payment_authorized=payment_amount is not None,
             payment_amount=payment_amount,
         )
