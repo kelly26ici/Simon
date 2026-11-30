@@ -36,6 +36,7 @@ from src.configs.settings import (
     LLM_PROVIDER,
     LLM_TEMPERATURE,
     NVIDIA_API_KEY,
+    SIMON_STAFF_PHONE_NUMBERS,
 )
 from src.tools.registry import registry
 
@@ -68,6 +69,18 @@ def _normalise_phone(value: str) -> str:
     if len(digits) == 9 and digits.startswith("7"):
         return "254" + digits
     return digits
+
+
+def is_staff_phone(phone: str | None) -> bool:
+    """Check sender identity against the server-configured staff allowlist."""
+    if not phone:
+        return False
+    allowed = {
+        _normalise_phone(candidate.strip())
+        for candidate in SIMON_STAFF_PHONE_NUMBERS.split(",")
+        if candidate.strip()
+    }
+    return _normalise_phone(phone) in allowed
 
 
 def _public_schema(tool_schema: type) -> type:
