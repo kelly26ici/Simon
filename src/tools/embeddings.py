@@ -1,14 +1,11 @@
-import asyncio
 from typing import List
 
-import httpx
 from loguru import logger
 
 from src.clients.httpx_client import get_http_client
 from src.configs.settings import (
     CLOUDFLARE_ACCOUNT_ID,
     CLOUDFLARE_API_TOKEN,
-    OPENROUTER_API_KEY,
 )
 
 CLOUDFLARE_API_URL = (
@@ -43,7 +40,7 @@ async def _embed_batch_cloudflare(batch: list[str]) -> List[List[float]]:
 
 
 async def get_embeddings(text_chunks: list[str]) -> List[List[float]]:
-    """Generate 1024-dimensional embeddings for a list of strings with batching."""
+    """Generate validated 1024-dimensional Cloudflare embeddings without hidden fallbacks."""
     if not text_chunks:
         return []
 
@@ -51,17 +48,37 @@ async def get_embeddings(text_chunks: list[str]) -> List[List[float]]:
     if not cleaned:
         return []
 
+    if not CLOUDFLARE_ACCOUNT_ID or not CLOUDFLARE_API_TOKEN:
+        raise RuntimeError("Cloudflare embedding credentials are not configured.")
+
     all_embeddings: List[List[float]] = []
-
-    if CLOUDFLARE_ACCOUNT_ID and CLOUDFLARE_API_TOKEN:
+    for batch_index, start in enumerate(range(0, len(cleaned), BATCH_SIZE), start=1):
+        batch = cleaned[start : start + BATCH_SIZE]
         try:
-            for index in range(0, len(cleaned), BATCH_SIZE):
-                batch = cleaned[index : index + BATCH_SIZE]
-                batch_embeddings = await _embed_batch_cloudflare(batch)
-                all_embeddings.extend(batch_embeddings)
-            return all_embeddings
+            batch_embeddings = await _embed_batch_cloudflare(batch)
         except Exception as exc:
-            logger.warning("Cloudflare embeddings failed: {}. Checking fallbacks...", exc)
+            logger.exception(
+                "Cloudflare embedding request failed | batch={} requested={}",
+                batch_index,
+                len(batch),
+            )
+            raise RuntimeError(
+                f"Cloudflare embedding request failed for batch {batch_index}: {exc}"
+            ) from exc
 
-    logger.error("No embedding backend succeeded for {} text chunks", len(text_chunks))
-    return []
+        if len(batch_embeddings) != len(batch):
+            raise RuntimeError(
+                f"Cloudflare embedding batch {batch_index} returned "
+                f"{len(batch_embeddings)} vectors for {len(batch)} inputs."
+            )
+
+        for vector_index, vector in enumerate(batch_embeddings, start=1):
+            if len(vector) != 1024:
+                raise RuntimeError(
+                    f"Cloudflare embedding batch {batch_index}, vector {vector_index} "
+                    f"has dimension {len(vector)}; expected 1024."
+                )
+
+        all_embeddings.extend(batch_embeddings)
+
+    return all_embeddings
