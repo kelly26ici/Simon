@@ -44,19 +44,21 @@ async def test_tool_registry_contains_real_estate_tools():
     assert isinstance(calculate_mortgage, BaseTool)
     assert "save_customer_fact" in names
     assert "get_customer_preferences" in names
-    assert "get_support_contact" in names
+    assert "get_support_contact" not in names
+    assert isinstance(get_support_contact, BaseTool)
     assert "create_property" in names
 
     from src.services.agent import _registered_tools
 
     agent_tools = _registered_tools()
     assert any(tool.name == "calculate_mortgage" for tool in agent_tools)
+    assert any(tool.name == "get_support_contact" for tool in agent_tools)
 
 
 @pytest.mark.asyncio
 async def test_get_support_contact():
     # Test general executive contact
-    res = await get_support_contact(ContactSupportSchema(inquiry_topic="general inquiry"))
+    res = await get_support_contact.ainvoke(ContactSupportSchema(inquiry_topic="general inquiry").model_dump(mode="json"))
     assert res["status"] == "success"
     assert res["company"] == "Realtors Round Tables"
     assert res["website"] == "https://realtorsroundtables.co.ke"
@@ -76,7 +78,7 @@ async def test_get_support_contact():
     }
     with patch("src.tools.support.db.get_property_by_id", new=AsyncMock(return_value=fake_prop)), \
          patch("src.tools.support.db.get_agent", new=AsyncMock(return_value=fake_agent)):
-        prop_res = await get_support_contact(ContactSupportSchema(property_id="prop-999"))
+        prop_res = await get_support_contact.ainvoke(ContactSupportSchema(property_id="prop-999").model_dump(mode="json"))
         assert prop_res["status"] == "success"
         assert "listing_agent" in prop_res
         assert prop_res["listing_agent"]["name"] == "David Mwangi"

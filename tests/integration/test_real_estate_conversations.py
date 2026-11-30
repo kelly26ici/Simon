@@ -108,7 +108,8 @@ async def test_customer_profile_learning_in_conversation():
 async def test_customer_requests_human_support():
     """Customer asks to talk to Simon or customer service executive."""
     from src.tools.support import ContactSupportSchema, get_support_contact
-    contact_res = await get_support_contact(ContactSupportSchema(inquiry_topic="Speak with executive"))
+    payload = ContactSupportSchema(inquiry_topic="Speak with executive")
+    contact_res = await get_support_contact.ainvoke(payload.model_dump(mode="json"))
     assert contact_res["status"] == "success"
     assert contact_res["customer_service_executive"]["name"] == "Simon"
     assert contact_res["customer_service_executive"]["phone"] == "0701454854"

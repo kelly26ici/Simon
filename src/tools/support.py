@@ -1,119 +1,236 @@
 """
-Customer Support & Agent Escalation Tools for Realtors Round Tables.
+Customer support and listing-agent contact tools for Realtors Round Tables.
 """
 
 from __future__ import annotations
 
-import re
-from typing import Any, Dict, Optional
-from pydantic import BaseModel, Field
-from loguru import logger
+from typing import Any, Literal
+from urllib.parse import quote
 
-from src.tools.registry import registry
+from langchain_core.tools import tool
+from loguru import logger
+from pydantic import BaseModel, ConfigDict, EmailStr, Field
+
 from src.services.db import db
 
 
-def _format_wa_link(phone: str, message: Optional[str] = None) -> str:
-    """Sanitizes phone number into international format for WhatsApp wa.me link."""
-    digits = re.sub(r"\D", "", phone)
-    if digits.startswith("0") and len(digits) == 10:
-        digits = "254" + digits[1:]
-    elif digits.startswith("7") and len(digits) == 9:
-        digits = "254" + digits
-    elif not digits.startswith("254") and len(digits) == 9:
-        digits = "254" + digits
-
-    base_link = f"https://wa.me/{digits}"
-    if message:
-        import urllib.parse
-        encoded_msg = urllib.parse.quote(message)
-        return f"{base_link}?text={encoded_msg}"
-    return base_link
-
-
-def _agent_display_name(agent: Optional[Dict[str, Any]]) -> str:
-    """Human-readable agent name from a normalized agent row (or empty string)."""
-    if not agent:
-        return ""
-    parts = [agent.get("first_name"), agent.get("last_name")]
-    name = " ".join(p for p in parts if p)
-    return name
+COMPANY_NAME = "Realtors Round Tables"
+WEBSITE_URL = "https://realtorsroundtables.co.ke"
+EXECUTIVE_NAME = "Simon"
+EXECUTIVE_PHONE = "0701454854"
+EXECUTIVE_PHONE_INTL = "+254 701 454 854"
+EXECUTIVE_TEL = "tel:+254701454854"
+DEFAULT_EXECUTIVE_MESSAGE = (
+    "Hello Simon, I'd like to inquire about properties at Realtors Round Tables."
+)
 
 
 class ContactSupportSchema(BaseModel):
-    """Input for get_support_contact tool."""
+    """Input schema for the get_support_contact tool."""
 
-    property_id: Optional[str] = Field(
+    model_config = ConfigDict(extra="forbid")
+
+    property_id: str | None = Field(
         default=None,
-        description="Optional property UUID if the customer is inquiring about a specific listing.",
+        min_length=1,
+        description="Optional property ID when the customer asks about its listing agent.",
     )
-    inquiry_topic: Optional[str] = Field(
+    inquiry_topic: str | None = Field(
         default=None,
-        description="Brief description of the customer's question or reason for connecting (e.g. 'schedule visit', 'talk to human agent', 'pricing question').",
+        min_length=1,
+        description="Brief reason for requesting contact details.",
     )
 
 
-@registry.register("get_support_contact", ContactSupportSchema)
-async def get_support_contact(payload: ContactSupportSchema) -> Dict[str, Any]:
+class PropertyContactRecord(BaseModel):
+    """Validated subset of a property row needed for agent contact lookup."""
+
+    model_config = ConfigDict(extra="ignore")
+
+    id: str
+    title: str | None = None
+    agent_id: str | None = None
+
+
+class AgentContactRecord(BaseModel):
+    """Validated subset of an agent row needed for customer contact."""
+
+    model_config = ConfigDict(extra="ignore")
+
+    first_name: str | None = None
+    last_name: str | None = None
+    phone: str | None = None
+    email: EmailStr | None = None
+
+
+class ExecutiveContact(BaseModel):
+    name: str
+    role: str
+    phone: str
+    international_phone: str
+    whatsapp_link: str
+    tel_link: str
+
+
+class ListingAgentContact(BaseModel):
+    status: Literal["found", "unassigned", "agent_profile_not_found"]
+    property_title: str | None = None
+    agent_id: str | None = None
+    name: str | None = None
+    phone: str | None = None
+    email: EmailStr | None = None
+    whatsapp_link: str | None = None
+
+
+class PropertyLookupResult(BaseModel):
+    status: Literal["not_found"]
+    property_id: str
+
+
+class ContactSupportResult(BaseModel):
+    status: Literal["success"] = "success"
+    company: str = COMPANY_NAME
+    website: str = WEBSITE_URL
+    customer_service_executive: ExecutiveContact
+    listing_agent: ListingAgentContact | None = None
+    property_lookup: PropertyLookupResult | None = None
+
+
+def _format_wa_link(phone: str, message: str | None = None) -> str:
+    """Normalize a Kenyan phone number for a WhatsApp deep link."""
+    digits = "".join(character for character in phone if character.isdigit())
+
+    if digits.startswith("0") and len(digits) == 10:
+        digits = "254" + digits[1:]
+    elif len(digits) == 9 and digits.startswith("7"):
+        digits = "254" + digits
+    elif len(digits) == 9 and not digits.startswith("254"):
+        digits = "254" + digits
+
+    link = f"https://wa.me/{digits}"
+    return f"{link}?text={quote(message)}" if message else link
+
+
+def _agent_display_name(agent: AgentContactRecord) -> str | None:
+    """Build a display name from the optional name fields returned by the database."""
+    parts = (agent.first_name, agent.last_name)
+    name = " ".join(part.strip() for part in parts if part and part.strip())
+    return name or None
+
+
+async def _get_support_contact(
+    payload: ContactSupportSchema,
+) -> ContactSupportResult:
+    """Build validated support contact data from trusted application records."""
+    result = ContactSupportResult(
+        customer_service_executive=ExecutiveContact(
+            name=EXECUTIVE_NAME,
+            role="Customer Service Executive",
+            phone=EXECUTIVE_PHONE,
+            international_phone=EXECUTIVE_PHONE_INTL,
+            whatsapp_link=_format_wa_link(
+                EXECUTIVE_PHONE,
+                DEFAULT_EXECUTIVE_MESSAGE,
+            ),
+            tel_link=EXECUTIVE_TEL,
+        )
+    )
+
+    if payload.property_id is None:
+        logger.info(
+            "Provided general support contact | topic={}",
+            payload.inquiry_topic,
+        )
+        return result
+
+    property_row = await db.get_property_by_id(payload.property_id)
+    if property_row is None:
+        result.property_lookup = PropertyLookupResult(
+            status="not_found",
+            property_id=payload.property_id,
+        )
+        logger.warning(
+            "Support contact property lookup returned no record | property_id={}",
+            payload.property_id,
+        )
+        return result
+
+    property_record = PropertyContactRecord.model_validate(property_row)
+
+    if property_record.agent_id is None:
+        result.listing_agent = ListingAgentContact(
+            status="unassigned",
+            property_title=property_record.title,
+        )
+        logger.info(
+            "Property has no assigned listing agent | property_id={}",
+            property_record.id,
+        )
+        return result
+
+    agent_row = await db.get_agent(property_record.agent_id)
+    if agent_row is None:
+        result.listing_agent = ListingAgentContact(
+            status="agent_profile_not_found",
+            property_title=property_record.title,
+            agent_id=property_record.agent_id,
+        )
+        logger.warning(
+            "Listing agent profile not found | property_id={} agent_id={}",
+            property_record.id,
+            property_record.agent_id,
+        )
+        return result
+
+    agent = AgentContactRecord.model_validate(agent_row)
+    name = _agent_display_name(agent)
+
+    result.listing_agent = ListingAgentContact(
+        status="found",
+        property_title=property_record.title,
+        agent_id=property_record.agent_id,
+        name=name or "Listing agent",
+        phone=agent.phone,
+        email=agent.email,
+        whatsapp_link=(
+            _format_wa_link(
+                agent.phone,
+                f"Hello {name or 'listing agent'}, I am inquiring about "
+                f"'{property_record.title or 'the property'}'.",
+            )
+            if agent.phone
+            else None
+        ),
+    )
+
+    logger.info(
+        "Provided listing-agent contact | property_id={} agent_id={} topic={}",
+        property_record.id,
+        property_record.agent_id,
+        payload.inquiry_topic,
+    )
+    return result
+
+
+@tool(args_schema=ContactSupportSchema)
+async def get_support_contact(
+    property_id: str | None = None,
+    inquiry_topic: str | None = None,
+) -> dict[str, Any]:
     """
-    Get official contact details to speak directly with the Customer Service Executive
-    or a dedicated listing agent.
+    Provide official contact details for the Customer Service Executive or a listing agent.
 
-    Use this tool when:
-    - A customer wants to speak with a human agent or executive.
-    - A customer asks: "Can I talk to someone?", "Give me a phone number", "Who can I call?",
-      "Can I speak with an agent directly?", "Customer care contact".
-    - A customer needs human assistance, custom requirements, or has complex questions.
+    Use this tool when a customer asks to speak with a person, requests a phone number,
+    or needs human assistance. Supply property_id only when the customer is asking about
+    a specific listing and its assigned agent.
 
-    Returns:
-    - Customer Service Executive details (Simon, phone: 0701454854, clickable WhatsApp link, call link)
-    - Company website (https://realtorsroundtables.co.ke)
-    - Specific listing agent details (if property_id was provided)
-    - Formatted clickable response summary for WhatsApp
+    A property lookup that finds no listing, no assigned agent, or no agent profile is
+    reported explicitly. Database and validation failures are allowed to surface rather
+    than being disguised as a successful contact lookup.
     """
-    exec_phone_display = "0701454854"
-    exec_phone_intl = "+254 701 454 854"
-    exec_whatsapp_link = _format_wa_link(exec_phone_display, "Hello Simon, I'd like to inquire about properties at Realtors Round Tables.")
-    website_url = "https://realtorsroundtables.co.ke"
-
-    response: Dict[str, Any] = {
-        "status": "success",
-        "company": "Realtors Round Tables",
-        "website": website_url,
-        "customer_service_executive": {
-            "name": "Simon",
-            "role": "Customer Service Executive",
-            "phone": exec_phone_display,
-            "international_phone": exec_phone_intl,
-            "whatsapp_link": exec_whatsapp_link,
-            "tel_link": "tel:+254701454854",
-        },
-    }
-
-    # If asking about a specific property, fetch the assigned listing agent.
-    if payload.property_id:
-        try:
-            prop = await db.get_property_by_id(payload.property_id)
-            if prop:
-                agent = None
-                if prop.get("agent_id"):
-                    agent = await db.get_agent(prop["agent_id"]) or {}
-                name = _agent_display_name(agent) or "Realtors Round Tables Listing Agent"
-                phone = (agent or {}).get("phone") or exec_phone_display
-                email = (agent or {}).get("email")
-                agent_wa = _format_wa_link(
-                    phone,
-                    f"Hello {name}, I am inquiring about '{prop.get('title', 'the property')}'.",
-                )
-                response["listing_agent"] = {
-                    "property_title": prop.get("title"),
-                    "name": name,
-                    "phone": phone,
-                    "email": email,
-                    "whatsapp_link": agent_wa,
-                }
-        except Exception as exc:
-            logger.warning("Could not fetch property details for support contact: {}", exc)
-
-    logger.info("Provided support and agent contact info | property_id={} topic={}", payload.property_id, payload.inquiry_topic)
-    return response
+    payload = ContactSupportSchema(
+        property_id=property_id,
+        inquiry_topic=inquiry_topic,
+    )
+    result = await _get_support_contact(payload)
+    return result.model_dump(mode="json", exclude_none=True)

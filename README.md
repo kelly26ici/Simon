@@ -85,8 +85,8 @@ GET /webhook                    POST /webhook
 | WhatsApp sender | [`src/messages/sender.py`](src/messages/sender.py) | Sends text, typing indicators, CTAs, and quick replies through Meta's Graph API |
 | Formatter | [`src/messages/formatter.py`](src/messages/formatter.py) | Converts model output to readable WhatsApp-safe text and splits long messages |
 | LLM service | [`src/services/llm.py`](src/services/llm.py) | Converts application history, invokes the LangChain agent, and returns the legacy output shape |
-| Agent | [`src/services/agent.py`](src/services/agent.py) | Builds `create_agent`, NVIDIA fallback middleware, runtime context, and adapters for the existing tools |
-| Tool registry | [`src/tools/registry.py`](src/tools/registry.py) | Declares, validates, executes, serializes, and sanitizes existing business tools |
+| Agent | [`src/services/agent.py`](src/services/agent.py) | Builds `create_agent`, NVIDIA fallback middleware, runtime context, native LangChain tools, and transitional registry adapters |
+| Tool registry | [`src/tools/registry.py`](src/tools/registry.py) | Transitional validation and execution layer for tools not yet migrated to native LangChain tools |
 | Database service | [`src/services/db.py`](src/services/db.py) | Wraps Supabase operations for profiles, properties, messages, bookings, and payments |
 | Redis service | [`src/core/redis.py`](src/core/redis.py) | Namespaced Redis store with circuit breaker and in-memory fallback |
 | HTTP clients | [`src/clients/httpx_client.py`](src/clients/httpx_client.py) | Event-loop-scoped shared `httpx.AsyncClient` instances and shutdown handling |
@@ -192,7 +192,7 @@ Supported property types include `house`, `apartment`, `land`, `commercial`, `to
 | `schedule_property_viewing` | Creates a physical or virtual viewing in `scheduled_viewings`, optionally linked to a property |
 | `get_my_scheduled_viewings` | Lists a customer's upcoming and past viewings |
 | `cancel_property_viewing` | Cancels a viewing after checking the viewing ID and customer phone |
-| `get_support_contact` | Returns Simon's phone, WhatsApp link, website, and an optional listing-agent contact |
+| `get_support_contact` | Native LangChain tool that returns Simon's contact details and an explicit listing-agent lookup status |
 
 ### Customer memory and conversation history
 
@@ -211,7 +211,7 @@ Unknown customer fact fields are stored in the `customer_profiles.metadata` JSON
 
 | Tool | Purpose |
 |---|---|
-| `calculate_mortgage` | Calculates deposit, loan principal, estimated monthly repayment, interest, acquisition costs, upfront cash, and a gross-income guideline |
+| `calculate_mortgage` | Native LangChain tool; uses Pydantic models and `Decimal` for deposit, loan principal, repayments, interest, acquisition costs, and affordability estimates |
 | `web_search` | Calls Tavily for current general or news information, with basic or advanced search and optional synthesized answers |
 
 Mortgage calculations are intentionally restricted to explicit customer requests. The calculator uses KES, a default 20% deposit, a default 13.5% annual rate, and a default 20-year term; these are estimates, not lending approvals.
