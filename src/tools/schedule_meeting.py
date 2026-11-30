@@ -6,10 +6,16 @@ from __future__ import annotations
 
 from typing import Any, Dict, Optional
 from pydantic import BaseModel, Field
+from langchain.tools import ToolRuntime, tool
 from loguru import logger
 
 from src.tools.registry import registry
 from src.services.db import db
+from src.tools.runtime_context import (
+    EmptyToolInput,
+    get_trusted_customer_phone,
+    missing_customer_identity_result,
+)
 
 DEFAULT_AGENT_NAME = "Simon | Realtors Round Tables"
 DEFAULT_AGENT_PHONE = "0701454854"
@@ -64,15 +70,6 @@ class ScheduleViewingSchema(BaseModel):
     notes: Optional[str] = Field(
         default=None,
         description="Any specific requirements (e.g. 'Customer interested in floor 5', 'Needs physical viewing')",
-    )
-
-
-class GetMyViewingsSchema(BaseModel):
-    """Input for get_my_scheduled_viewings tool."""
-
-    customer_phone: str = Field(
-        ...,
-        description="The customer's phone number / WhatsApp ID",
     )
 
 
@@ -168,16 +165,24 @@ async def schedule_property_viewing(payload: ScheduleViewingSchema) -> Dict[str,
     }
 
 
-@registry.register("get_my_scheduled_viewings", GetMyViewingsSchema)
-async def get_my_scheduled_viewings(payload: GetMyViewingsSchema) -> Dict[str, Any]:
-    """Retrieve all upcoming and past scheduled property viewings for a customer."""
-    viewings = await db.get_customer_viewings(payload.customer_phone)
-    logger.success("Retrieved {} scheduled viewing(s) for customer {}", len(viewings), payload.customer_phone)
+async def _get_my_scheduled_viewings(customer_phone: str) -> Dict[str, Any]:
+    """Retrieve the active customer's upcoming and past property viewings."""
+    viewings = await db.get_customer_viewings(customer_phone)
+    logger.success("Retrieved {} scheduled viewing(s).", len(viewings))
     return {
         "total": len(viewings),
-        "customer_phone": payload.customer_phone,
+        "customer_phone": customer_phone,
         "viewings": viewings,
     }
+
+
+@tool(args_schema=EmptyToolInput)
+async def get_my_scheduled_viewings(runtime: ToolRuntime) -> Dict[str, Any]:
+    """List the active customer's upcoming and past property viewing appointments."""
+    customer_phone = get_trusted_customer_phone(runtime.context)
+    if customer_phone is None:
+        return missing_customer_identity_result()
+    return await _get_my_scheduled_viewings(customer_phone)
 
 
 @registry.register("cancel_property_viewing", CancelViewingSchema)
