@@ -190,3 +190,62 @@ async def test_get_property_full_propagates_listing_agent_lookup_errors():
     ):
         with pytest.raises(RuntimeError, match="agent database unavailable"):
             await db.get_property_full("prop_123")
+
+
+
+@pytest.mark.asyncio
+async def test_upsert_property_without_client_raises():
+    with patch.object(db, "client", None):
+        with pytest.raises(RuntimeError, match="Supabase client is not configured"):
+            await db.upsert_property({"title": "Test property"})
+
+
+@pytest.mark.asyncio
+async def test_upsert_property_propagates_query_errors():
+    with (
+        patch.object(db, "client", MagicMock()),
+        patch.object(
+            db,
+            "_run_sync",
+            new=AsyncMock(side_effect=RuntimeError("property write unavailable")),
+        ),
+    ):
+        with pytest.raises(RuntimeError, match="property write unavailable"):
+            await db.upsert_property({"title": "Test property"})
+
+
+@pytest.mark.asyncio
+async def test_add_property_images_returns_empty_only_when_no_images_requested():
+    with patch.object(db, "client", None):
+        assert await db.add_property_images("prop_123", []) == []
+
+
+@pytest.mark.asyncio
+async def test_add_property_images_without_client_raises_when_images_requested():
+    with patch.object(db, "client", None):
+        with pytest.raises(RuntimeError, match="Supabase client is not configured"):
+            await db.add_property_images("prop_123", [{"url": "https://example.com/1.jpg"}])
+
+
+@pytest.mark.asyncio
+async def test_add_property_images_propagates_query_errors():
+    with (
+        patch.object(db, "client", MagicMock()),
+        patch.object(
+            db,
+            "_run_sync",
+            new=AsyncMock(side_effect=RuntimeError("image write unavailable")),
+        ),
+    ):
+        with pytest.raises(RuntimeError, match="image write unavailable"):
+            await db.add_property_images(
+                "prop_123",
+                [{"url": "https://example.com/1.jpg"}],
+            )
+
+
+@pytest.mark.asyncio
+async def test_upsert_agent_without_client_raises():
+    with patch.object(db, "client", None):
+        with pytest.raises(RuntimeError, match="Supabase client is not configured"):
+            await db.upsert_agent({"first_name": "Amina"})
