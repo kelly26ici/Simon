@@ -192,6 +192,7 @@ def _registered_tools() -> list[BaseTool]:
         web_search,
         get_property_details,
         search_properties,
+        semantic_search_properties,
     ]
     tools = [*registry_tools, *native_tools]
     logger.info(
