@@ -36,7 +36,8 @@ async def test_tool_registry_contains_real_estate_tools():
     names = registry.get_registered_tool_names()
     assert "search_properties" in names
     assert "semantic_search_properties" in names
-    assert "get_property_details" in names
+    assert "get_property_details" not in names
+    assert isinstance(get_property_details, BaseTool)
     assert "compare_properties" in names
     assert "schedule_property_viewing" in names
     assert "get_my_scheduled_viewings" in names
@@ -57,6 +58,7 @@ async def test_tool_registry_contains_real_estate_tools():
     assert any(tool.name == "calculate_mortgage" for tool in agent_tools)
     assert any(tool.name == "get_support_contact" for tool in agent_tools)
     assert any(tool.name == "web_search" for tool in agent_tools)
+    assert any(tool.name == "get_property_details" for tool in agent_tools)
 
 
 @pytest.mark.asyncio
@@ -185,10 +187,10 @@ async def test_get_property_details():
     }
     with patch("src.tools.properties.tools.db.get_property_full", new=AsyncMock(return_value=full)):
         payload = GetPropertyDetailsSchema(property_id="prop-456")
-        res = await get_property_details(payload)
+        res = await get_property_details.ainvoke(payload.model_dump(mode="json"))
         assert res["status"] == "success"
         assert res["property"]["title"] == "Karen Brooks 5-Bedroom Luxury Villa"
-        assert res["property"]["price"] == 95000000.0
+        assert res["property"]["price"] == "95000000"
         assert res["property"]["listing_agent"]["name"] == "Grace Nyambura"
 
 
