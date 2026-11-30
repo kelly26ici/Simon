@@ -35,8 +35,13 @@ async def _get_customer_preferences(phone_number: str) -> dict:
     if profile is None:
         logger.info("No customer preference profile exists.")
         return {"status": "not_found", "message": "No recorded profile yet for this customer."}
+    safe_profile = {
+        key: value
+        for key, value in profile.items()
+        if key not in {"whatsapp_id", "phone_number", "customer_phone"}
+    }
     logger.success("Customer preferences retrieved.")
-    return {"status": "success", "profile": profile}
+    return {"status": "success", "profile": safe_profile}
 
 
 @tool(args_schema=EmptyToolInput)
