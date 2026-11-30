@@ -20,7 +20,7 @@ from src.tools.schedule_meeting import (
 )
 from src.tools.finance import MortgageCalculatorSchema, calculate_mortgage
 from src.tools.properties.schemas import GetPropertyDetailsSchema
-from src.tools.properties.tools import get_property_details
+from src.tools.properties.tools import get_property_details, search_properties
 from src.tools.memory.schemas import GetCustomerPreferencesSchema
 from src.tools.memory.tools import get_customer_preferences
 from src.messages.chats.text_handler import _build_customer_context_string
@@ -34,7 +34,8 @@ from src.tools.tavily import web_search
 @pytest.mark.asyncio
 async def test_tool_registry_contains_real_estate_tools():
     names = registry.get_registered_tool_names()
-    assert "search_properties" in names
+    assert "search_properties" not in names
+    assert isinstance(search_properties, BaseTool)
     assert "semantic_search_properties" in names
     assert "get_property_details" not in names
     assert isinstance(get_property_details, BaseTool)
@@ -59,6 +60,7 @@ async def test_tool_registry_contains_real_estate_tools():
     assert any(tool.name == "get_support_contact" for tool in agent_tools)
     assert any(tool.name == "web_search" for tool in agent_tools)
     assert any(tool.name == "get_property_details" for tool in agent_tools)
+    assert any(tool.name == "search_properties" for tool in agent_tools)
 
 
 @pytest.mark.asyncio
