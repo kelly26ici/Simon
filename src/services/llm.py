@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import os
 import re
 from types import SimpleNamespace
 from typing import Any, Optional, Tuple
@@ -31,6 +30,7 @@ from src.configs.settings import (
     LLM_MODEL,
     LLM_PROVIDER,
     LLM_TEMPERATURE,
+    LLM_MAX_TOOL_ITERATIONS,
     NVIDIA_API_KEY,
     OPENROUTER_API_KEY,
 )
@@ -227,7 +227,7 @@ def _message_text(content: Any) -> str:
 async def ask_llm(
     history: list[dict],
     customer_context: Optional[str] = None,
-    max_tool_iterations: int = int(os.getenv("LLM_MAX_TOOL_ITERATIONS", "10")),
+    max_tool_iterations: int = LLM_MAX_TOOL_ITERATIONS,
     *,
     customer_phone: str | None = None,
     channel: str = "unknown",
