@@ -80,3 +80,10 @@ class SearchConversationHistorySchema(BaseModel):
     offset: int = Field(default=0, description="Pagination offset")
     start_date: Optional[str] = Field(default=None, description="ISO 8601 date filter")
     end_date: Optional[str] = Field(default=None, description="ISO 8601 date filter")
+
+
+class SearchPastConversationsInput(BaseModel):
+    """Model-visible controls for customer conversation-history retrieval."""
+
+    limit: int = Field(default=20, ge=1, le=100, description="Maximum number of messages to return (1-100)")
+    offset: int = Field(default=0, ge=0, description="Number of newest messages to skip")
