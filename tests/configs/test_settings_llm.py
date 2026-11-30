@@ -19,13 +19,9 @@ def test_llm_model_is_str():
     assert isinstance(s.LLM_MODEL, str)
 
 
-def test_poolside_api_key_is_str():
-    assert isinstance(s.POOLSIDE_API_KEY, str)
+def test_nvidia_api_key_setting_exists():
+    assert hasattr(s, "NVIDIA_API_KEY")
 
 
-def test_poolside_base_url_is_str():
-    assert isinstance(s.POOLSIDE_BASE_URL, str)
-
-
-def test_poolside_base_url_is_inference_endpoint():
-    assert s.POOLSIDE_BASE_URL.startswith("https://inference.poolside.ai")
+def test_openrouter_api_key_setting_exists():
+    assert hasattr(s, "OPENROUTER_API_KEY")

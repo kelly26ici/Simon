@@ -8,7 +8,7 @@ The application combines:
 - Redis for short-lived conversation context and deduplication
 - Supabase/PostgreSQL for durable application data and conversation write-through
 - Qdrant plus Cloudflare Workers AI embeddings for semantic property search
-- An OpenAI-compatible Chat Completions client with an **auto-shifting model cascade (starting with Kimi K3, 2.8T MoE)** and seamless in-flight failover
+- An NVIDIA-hosted OpenAI-compatible Chat Completions client with an **auto-shifting model cascade (starting with Step 5 Preview)** and seamless in-flight failover
 - Optional Tavily web search, Groq Whisper transcription, Telegram notifications, and Safaricom Daraja M-Pesa
 
 > This README documents the behavior implemented in the repository. Some entries in the Makefile and some older helper modules are legacy utilities and are not the application entrypoint.
@@ -143,26 +143,22 @@ Tool failures are classified, sanitized, and returned to the model as structured
    - OpenRouter
    - Groq
 
-The active NVIDIA integration uses a **dynamic, benchmark-ranked model cascade** managed by `ModelCascadeManager` in [`src/services/llm.py`](src/services/llm.py):
+Poolside is not a supported chat provider or model-cascade source. The NVIDIA cascade uses only NVIDIA model IDs and NVIDIA credentials.
 
-| Rank | Model ID | Parameter Scale | Primary Focus / Benchmark Strength |
-|---|---|---|---|
-| 1 | `moonshotai/kimi-k3` *(Default Primary)* | 2.8T MoE (104B active) | Frontier Tier #1 (~1500 Arena Elo, 88% MMLU-Pro, 93.5% GPQA Diamond) |
-| 2 | `minimaxai/minimax-m3` | 428B MoE (23B active) | Frontier MoE (84-87% MMLU-Pro, 92% GPQA Diamond, 1M context) |
-| 3 | `nvidia/nemotron-3-super-120b-a12b` | 120B Hybrid MoE | High-capacity reasoning brain (83.7% MMLU-Pro, 79.2% GPQA) |
-| 4 | `meta/llama-3.2-90b-vision-instruct` | 90B Dense | Dense reasoning and multimodal capabilities |
-| 5 | `nvidia/nemotron-3-nano-omni-30b-a3b-reasoning` | 30B Omni | Dedicated reasoning chain-of-thought & tool calling |
-| 6 | `meta/muse-glimmer-30b` | 30B Dense | High agentic benchmark capability |
-| 7 | `nvidia/nemotron-3.5-lightning-30b-a3b` | 30B Dense | High-throughput instruct model |
-| 8 | `google/diffusiongemma-26b-a4b-it` | 26B Dense | High factual accuracy in 26B class |
-| 9 | `openai/gpt-oss-20b` | 20B Dense | Conversational baseline |
-| 10 | `meta/llama-3.2-11b-vision-instruct` | 11B Dense | Fast lightweight tool-execution model |
-| 11 | `poolside/laguna-xs-2.1` | Small Dense | Dialogue fallback |
-| 12 | `nvidia/nemotron-3-nano-30b-a3b` | 30B Nano | Emergency lightweight fallback |
+The NVIDIA integration uses a **three-model cascade** managed by `ModelCascadeManager` in [`src/services/llm.py`](src/services/llm.py). Every candidate is invoked through the NVIDIA Chat Completions endpoint with `NVIDIA_API_KEY`:
+
+| Rank | Model ID | Role |
+|---|---|---|
+| 1 | `stepfun-ai/step-5-preview` *(Default Primary)* | StepFun reasoning model with function tools and image input |
+| 2 | `minimaxai/minimax-m3.1-flash` | NVIDIA's published MiniMax M3.1 Flash API model ID |
+| 3 | `nvidia/nemotron-3.5-lightning-30b-a3b` | NVIDIA Nemotron 3.5 Lightning |
+
+**MiniMax deployment note:** NVIDIA lists MiniMax-M3.1-Flash as research-and-development-only. Check the NVIDIA evaluation terms and MiniMax Community License before using this fallback in a commercial production deployment.
+
 
 #### Key Failover & Auto-Reset Behaviors:
 - **In-Flight Seamless Failover:** If an active model returns an error (429 rate limit, 5xx server error, timeout, or empty response), Simon immediately hands off the request to the next candidate model in the cascade on the same turn. The user never needs to re-type.
-- **1-Hour Auto-Reset Cooldown:** Whenever the model shifts down the cascade, a 1-hour timer (`LLM_RESET_COOLDOWN_SECONDS`, default 3600s) starts. Once 1 hour elapses, the active model automatically shifts back to **`moonshotai/kimi-k3`** as the top default.
+- **1-Hour Auto-Reset Cooldown:** Whenever the model shifts down the cascade, a 1-hour timer (`LLM_RESET_COOLDOWN_SECONDS`, default 3600s) starts. Once 1 hour elapses, the active model automatically shifts back to **`stepfun-ai/step-5-preview`** as the top default.
 - **Reasoning Sanitization:** Models producing `<think>...</think>` chain-of-thought blocks are automatically sanitized so customers receive clean, user-facing text.
 
 ---
