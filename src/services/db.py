@@ -608,21 +608,20 @@ class DatabaseClient:
 
         Returns {property_id: [ordered image rows]} with featured first.
         """
-        if not self.client or not property_ids:
+        if not property_ids:
             return {}
-        try:
-            rows = (
-                self.client.table("property_images")
-                .select("*")
-                .in_("property_id", property_ids)
-                .order("is_featured", desc=True)
-                .order("sort_order")
-                .execute()
-                .data or []
-            )
-        except Exception as exc:
-            logger.debug("property_images batch fetch failed: {}", exc)
-            return {}
+        if not self.client:
+            raise RuntimeError("Supabase client is not configured; cannot fetch property images.")
+
+        rows = (
+            self.client.table("property_images")
+            .select("*")
+            .in_("property_id", property_ids)
+            .order("is_featured", desc=True)
+            .order("sort_order")
+            .execute()
+            .data or []
+        )
         grouped: Dict[str, List[Dict[str, Any]]] = {}
         for im in rows:
             grouped.setdefault(str(im["property_id"]), []).append(im)
