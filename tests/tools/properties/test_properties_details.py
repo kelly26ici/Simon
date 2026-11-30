@@ -132,3 +132,10 @@ async def test_property_details_database_errors_are_not_hidden():
     ):
         with pytest.raises(RuntimeError, match="database unavailable"):
             await get_property_details.ainvoke({"property_id": "prop_1"})
+
+
+def test_get_property_details_rejects_blank_property_id():
+    from pydantic import ValidationError
+
+    with pytest.raises(ValidationError):
+        GetPropertyDetailsSchema(property_id="   ")
