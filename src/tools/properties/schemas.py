@@ -146,6 +146,16 @@ class SemanticSearchSchema(BaseModel):
 	town: Optional[str] = Field(default=None, description="Optional town filter")
 	country: Optional[str] = Field(default=None, description="Optional country filter (e.g. 'Kenya')")
 
+	@model_validator(mode="after")
+	def validate_price_range(self) -> "SemanticSearchSchema":
+		if (
+			self.min_price is not None
+			and self.max_price is not None
+			and self.min_price > self.max_price
+		):
+			raise ValueError("min_price must be less than or equal to max_price.")
+		return self
+
 
 # ── Tool 3: Property Details ─────────────────────────────────────────────────
 

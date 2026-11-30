@@ -178,7 +178,7 @@ Legacy registry-backed tools are imported for side-effect registration in [`src/
 | Tool | Purpose |
 |---|---|
 | `search_properties` | Native LangChain tool with Pydantic input and result validation, decimal-safe listing prices, range validation, and structured Supabase filters; database failures are surfaced instead of reported as empty results |
-| `semantic_search_properties` | Natural-language search using Cloudflare embeddings and Qdrant, with optional structured filters |
+| `semantic_search_properties` | Native LangChain tool using Cloudflare embeddings and Qdrant; Pydantic-validated results and decimal-safe prices, with optional structured filters; provider and vector-store failures surface as tool errors |
 | `get_property_details` | Native LangChain read-only tool returning validated property details, decimal-safe prices, and an explicit listing-agent status |
 | `compare_properties` | Compares two to four property IDs and calculates value, price per square meter, size, family fit, common amenities, unique amenities, and missing IDs |
 | `create_property` | Creates or updates a property listing in Supabase and immediately indexes it in Qdrant for semantic search |
