@@ -45,16 +45,6 @@ DEFAULT_AGENT_EMAIL = "info@realtorsroundtables.co.ke"
 DEFAULT_AGENT_WA = "https://wa.me/254701454854"
 
 
-def _agent_display_name(agent: Dict[str, Any]) -> str:
-	"""Human-readable agent name from a normalized agent row (or Simon default)."""
-	if agent:
-		parts = [agent.get("first_name"), agent.get("last_name")]
-		name = " ".join(p for p in parts if p)
-		if name:
-			return name
-	return DEFAULT_AGENT_NAME
-
-
 def _wa_link(phone: str) -> str:
 	"""Build a clickable WhatsApp link from a phone number string."""
 	if not phone:
