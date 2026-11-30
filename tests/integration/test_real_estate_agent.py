@@ -36,7 +36,8 @@ async def test_tool_registry_contains_real_estate_tools():
     names = registry.get_registered_tool_names()
     assert "search_properties" not in names
     assert isinstance(search_properties, BaseTool)
-    assert "semantic_search_properties" in names
+    assert "semantic_search_properties" not in names
+    assert isinstance(semantic_search_properties, BaseTool)
     assert "get_property_details" not in names
     assert isinstance(get_property_details, BaseTool)
     assert "compare_properties" in names
@@ -61,6 +62,7 @@ async def test_tool_registry_contains_real_estate_tools():
     assert any(tool.name == "web_search" for tool in agent_tools)
     assert any(tool.name == "get_property_details" for tool in agent_tools)
     assert any(tool.name == "search_properties" for tool in agent_tools)
+    assert any(tool.name == "semantic_search_properties" for tool in agent_tools)
 
 
 @pytest.mark.asyncio
