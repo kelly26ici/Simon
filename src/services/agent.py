@@ -244,7 +244,7 @@ def get_agent(max_tool_iterations: int = DEFAULT_MAX_TOOL_ITERATIONS):
     primary_model, fallback_models = _resolve_primary_and_fallbacks()
     middleware = [
         ModelCallLimitMiddleware(
-            run_limit=(max_tool_iterations + 1) * max(1, len(fallback_models) + 1),
+            run_limit=max_tool_iterations + 1,
             exit_behavior="end",
         ),
         ToolCallLimitMiddleware(
