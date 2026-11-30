@@ -13,6 +13,7 @@ from src.services.agent import (
     _resolve_primary_and_fallbacks,
     _to_langchain_messages,
     get_agent,
+    is_staff_phone,
 )
 from src.services.llm import _build_openai_messages, _clean_output_text, resolve_llm_config
 from src.messages.chats.text_handler import _explicit_stk_amount
@@ -154,3 +155,12 @@ def test_stk_request_requires_action_and_one_whole_amount():
     assert _explicit_stk_amount("Check my STK push for KES 100") is None
     assert _explicit_stk_amount("Send an STK push for KES 100 and KES 200") is None
     assert _explicit_stk_amount("Send an STK push for KES 100.50") is None
+
+
+
+def test_staff_identity_uses_server_allowlist():
+    with patch("src.services.agent.SIMON_STAFF_PHONE_NUMBERS", "0701454854,254711000000"):
+        assert is_staff_phone("254701454854")
+        assert is_staff_phone("0711000000")
+        assert not is_staff_phone("254700000000")
+        assert not is_staff_phone(None)
