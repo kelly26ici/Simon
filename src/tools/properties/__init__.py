@@ -176,76 +176,120 @@ async def index_property(property_data: Union[str, Dict[str, Any]]) -> bool:
 
 
 async def index_all_properties(concurrency: int = 6) -> int:
-    """Fetch all available properties from Supabase, embed them concurrently in batches, and upsert into Qdrant."""
-    await make_collection(PROPERTIES_COLLECTION)
+    """Index every available property or raise with details for failed batches."""
+    if concurrency <= 0:
+        raise ValueError("concurrency must be greater than zero.")
+
+    collection_ready = await make_collection(PROPERTIES_COLLECTION)
+    if not collection_ready:
+        raise RuntimeError(
+            f"Qdrant collection {PROPERTIES_COLLECTION!r} could not be prepared."
+        )
 
     properties = await db.get_all_properties(status="available")
     if not properties:
         logger.warning("No properties found in Supabase to index.")
         return 0
 
-    # Attach ordered image galleries + agent profiles in batched lookups so the
-    # indexer does not issue N+1 queries per property.
-    pids = [str(p.get("id")) for p in properties if p.get("id")]
-    agent_ids = [str(p.get("agent_id")) for p in properties if p.get("agent_id")]
-    images_map = await db.get_property_images_batch(pids)
+    property_ids = [str(property_row["id"]) for property_row in properties]
+    agent_ids = [
+        str(property_row["agent_id"])
+        for property_row in properties
+        if property_row.get("agent_id")
+    ]
+
+    images_map = await db.get_property_images_batch(property_ids)
     agents_map = await db.get_agents_by_ids(agent_ids)
-    for p in properties:
-        pid = str(p.get("id"))
-        p["images"] = images_map.get(pid, [])
-        aid = p.get("agent_id")
-        p["agent"] = agents_map.get(str(aid)) if aid else None
+    for property_row in properties:
+        property_id = str(property_row["id"])
+        property_row["images"] = images_map.get(property_id, [])
+        agent_id = property_row.get("agent_id")
+        property_row["agent"] = agents_map.get(str(agent_id)) if agent_id else None
 
-    logger.info("Indexing {} properties into Qdrant with concurrency={}...", len(properties), concurrency)
-    sem = asyncio.Semaphore(concurrency)
-    indexed_count = 0
-    lock = asyncio.Lock()
+    logger.info(
+        "Indexing {} properties into Qdrant with concurrency={}...",
+        len(properties),
+        concurrency,
+    )
+    semaphore = asyncio.Semaphore(concurrency)
+    total_batches = (len(properties) + BATCH_SIZE - 1) // BATCH_SIZE
 
-    async def _process_batch(batch_idx: int, batch: List[Dict[str, Any]]):
-        nonlocal indexed_count
-        async with sem:
-            texts = [_build_property_text(p) for p in batch]
-            try:
-                embeddings = await get_embeddings(texts)
-                if not embeddings or len(embeddings) != len(batch):
-                    logger.error("Embedding batch mismatch for batch index {}", batch_idx)
-                    return
-            except Exception:
-                logger.exception("Embedding batch {} failed, skipping.", batch_idx)
-                return
-
-            points = []
-            for prop, vector in zip(batch, embeddings):
-                prop_id = str(prop["id"])
-                points.append(
-                    PointStruct(
-                        id=prop_id,
-                        vector=vector,
-                        payload=_build_point_payload(prop),
-                    )
+    async def _process_batch(batch_idx: int, batch: List[Dict[str, Any]]) -> int:
+        async with semaphore:
+            texts = [_build_property_text(property_row) for property_row in batch]
+            embeddings = await get_embeddings(texts)
+            if len(embeddings) != len(batch):
+                raise RuntimeError(
+                    f"Embedding batch {batch_idx + 1}/{total_batches} returned "
+                    f"{len(embeddings)} vectors for {len(batch)} properties."
                 )
 
-            if points:
-                try:
-                    await qdrant_client.upsert(
-                        collection_name=PROPERTIES_COLLECTION,
-                        points=points,
-                        wait=False,
-                    )
-                    async with lock:
-                        indexed_count += len(points)
-                    logger.info("Indexed batch {}/{} ({} properties).", batch_idx + 1, (len(properties) + BATCH_SIZE - 1) // BATCH_SIZE, len(points))
-                except Exception as e:
-                    logger.error("Failed to upsert points for batch {}: {}", batch_idx, e)
+            points = [
+                PointStruct(
+                    id=str(property_row["id"]),
+                    vector=embedding,
+                    payload=_build_point_payload(property_row),
+                )
+                for property_row, embedding in zip(batch, embeddings, strict=True)
+            ]
+            await qdrant_client.upsert(
+                collection_name=PROPERTIES_COLLECTION,
+                points=points,
+                wait=False,
+            )
+            logger.info(
+                "Indexed batch {}/{} ({} properties).",
+                batch_idx + 1,
+                total_batches,
+                len(points),
+            )
+            return len(points)
 
     batches = [
-        (i // BATCH_SIZE, properties[i : i + BATCH_SIZE])
-        for i in range(0, len(properties), BATCH_SIZE)
+        (index // BATCH_SIZE, properties[index : index + BATCH_SIZE])
+        for index in range(0, len(properties), BATCH_SIZE)
     ]
-    tasks = [_process_batch(idx, b) for idx, b in batches]
-    await asyncio.gather(*tasks)
+    batch_results = await asyncio.gather(
+        *(_process_batch(batch_idx, batch) for batch_idx, batch in batches),
+        return_exceptions=True,
+    )
 
-    logger.success("Completed Qdrant indexing: total {} properties.", indexed_count)
+    failed_batches = [
+        (batches[index][0], result)
+        for index, result in enumerate(batch_results)
+        if isinstance(result, Exception)
+    ]
+    if failed_batches:
+        for batch_idx, error in failed_batches:
+            logger.error(
+                "Qdrant indexing batch {} failed: {!r}",
+                batch_idx + 1,
+                error,
+            )
+        indexed_count = sum(
+            result for result in batch_results if isinstance(result, int)
+        )
+        failure_summary = "; ".join(
+            f"batch {batch_idx + 1}: {error}" for batch_idx, error in failed_batches
+        )
+        raise RuntimeError(
+            f"Qdrant indexing failed for {len(failed_batches)} of {total_batches} "
+            f"batches; {indexed_count} of {len(properties)} properties were indexed. "
+            f"Failures: {failure_summary}"
+        ) from failed_batches[0][1]
+
+    indexed_count = sum(batch_results)
+    if indexed_count != len(properties):
+        raise RuntimeError(
+            f"Qdrant indexing completed with an unexpected count: "
+            f"expected {len(properties)}, indexed {indexed_count}."
+        )
+
+    logger.success(
+        "Completed Qdrant indexing: indexed all {} properties across {} batches.",
+        indexed_count,
+        total_batches,
+    )
     return indexed_count
 
 
