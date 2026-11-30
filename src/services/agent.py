@@ -58,6 +58,7 @@ class SimonAgentContext(TypedDict):
     channel: str
     actor_role: str
     payment_authorized: bool
+    payment_amount: int | None
 
 
 def _normalise_phone(value: str) -> str:
@@ -111,12 +112,38 @@ def registry_tool_adapter(tool: Any) -> StructuredTool:
                 "retry_useful": False,
             })
 
-        if tool.name == "send_stk_push" and not context.get("payment_authorized", False):
-            return json.dumps({
-                "error": "Payment initiation requires an explicit customer request naming the STK action and amount.",
-                "error_type": "payment_confirmation_required",
-                "retry_useful": False,
-            })
+        if tool.name == "send_stk_push":
+            requested_amount = context.get("payment_amount")
+            if (
+                not context.get("payment_authorized", False)
+                or requested_amount is None
+                or int(payload.get("Amount", 0)) != int(requested_amount)
+            ):
+                return json.dumps({
+                    "error": "Payment initiation requires an explicit current request for an STK push with the exact amount.",
+                    "error_type": "payment_confirmation_required",
+                    "retry_useful": False,
+                })
+
+        if tool.name == "check_transaction_status":
+            trusted_phone = context.get("customer_phone")
+            checkout_id = str(payload.get("checkout_request_id") or "")
+            if not trusted_phone or not checkout_id:
+                return json.dumps({
+                    "error": "Payment status checks require the verified customer identity.",
+                    "error_type": "missing_trusted_identity",
+                    "retry_useful": False,
+                })
+            from src.tools.mpesa.store import transaction_store
+
+            payment_record = await transaction_store.get(checkout_id)
+            recorded_phone = _normalise_phone(str((payment_record or {}).get("phone_number") or ""))
+            if not payment_record or recorded_phone != _normalise_phone(str(trusted_phone)):
+                return json.dumps({
+                    "error": "No payment with that reference belongs to the current customer.",
+                    "error_type": "payment_not_found",
+                    "retry_useful": False,
+                })
 
         result = await registry.execute(
             call_id=f"langchain:{tool.name}",
@@ -306,6 +333,7 @@ async def invoke_agent(
     channel: str = "unknown",
     actor_role: str = "customer",
     payment_authorized: bool = False,
+    payment_amount: int | None = None,
     max_tool_iterations: int = DEFAULT_MAX_TOOL_ITERATIONS,
 ) -> dict[str, Any]:
     """Invoke the shared agent with trusted per-request identity and authorization context."""
@@ -317,6 +345,7 @@ async def invoke_agent(
             "channel": channel,
             "actor_role": actor_role,
             "payment_authorized": payment_authorized,
+            "payment_amount": payment_amount,
         },
         config={"recursion_limit": max_tool_iterations * 4 + 8},
     )
