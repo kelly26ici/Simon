@@ -5,9 +5,7 @@ from src.tools.memory.schemas import (
     SaveCustomerFactSchema,
     UpdateConversationSummarySchema,
     NotifyOwnerSchema,
-    CheckPaymentHistorySchema,
-    GetCustomerPreferencesSchema,
-    SearchConversationHistorySchema,
+    SearchPastConversationsInput,
 )
 from src.services.db import db
 from src.tools.runtime_context import (
