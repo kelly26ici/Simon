@@ -182,7 +182,7 @@ def _registered_tools() -> list[BaseTool]:
     from src.tools.support import get_support_contact
     from src.tools.tavily import web_search
     from src.tools.properties.tools import get_property_details, search_properties, semantic_search_properties, compare_properties, create_property
-    from src.tools.memory.tools import get_customer_preferences, check_payment_history, search_past_conversations
+    from src.tools.memory.tools import save_customer_fact, get_customer_preferences, check_payment_history, search_past_conversations
     from src.tools.schedule_meeting import get_my_scheduled_viewings
 
     registry_tools = [
@@ -197,6 +197,7 @@ def _registered_tools() -> list[BaseTool]:
         semantic_search_properties,
         compare_properties,
         create_property,
+        save_customer_fact,
         get_customer_preferences,
         check_payment_history,
         search_past_conversations,
