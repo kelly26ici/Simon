@@ -179,15 +179,20 @@ def _registered_tools() -> list[BaseTool]:
     # Importing src.tools performs registration for tools not yet migrated.
     import src.tools  # noqa: F401
     from src.tools.finance import calculate_mortgage
+    from src.tools.support import get_support_contact
 
-    tools: list[BaseTool] = [
+    registry_tools = [
         registry_tool_adapter(tool) for tool in registry.get_registered_tools()
     ]
-    tools.append(calculate_mortgage)
+    native_tools: list[BaseTool] = [
+        calculate_mortgage,
+        get_support_contact,
+    ]
+    tools = [*registry_tools, *native_tools]
     logger.info(
         "Prepared {} registry-backed tools and {} native LangChain tools",
-        len(tools) - 1,
-        1,
+        len(registry_tools),
+        len(native_tools),
     )
     return tools
 
