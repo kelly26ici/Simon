@@ -112,9 +112,9 @@ async def handle_stk_callback(secret: str, request: Request):
         )
         return ack
 
-    if result_code != 0:
+    if str(result_code) != "0":
         result_desc = stk_callback.get("ResultDesc", "Unknown error")
-        state = TransactionState.CANCELLED if result_code == 1032 else TransactionState.FAILED
+        state = TransactionState.CANCELLED if str(result_code) == "1032" else TransactionState.FAILED
         logger.info("STK {}: {} - {}", state.value, checkout_request_id, result_desc)
         if not await _mark_seen(checkout_request_id):
             logger.info("Duplicate STK callback ignored: {}", checkout_request_id)
