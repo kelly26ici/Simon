@@ -1,12 +1,9 @@
 """
-Agent-facing property search tools registered with the shared ToolRegistry.
+Agent-facing property tools for the LangChain agent.
 
-Exposes five tools:
-    - search_properties          → structured filter-based search (Supabase)
-    - semantic_search_properties → natural language search (Qdrant + embeddings)
-    - get_property_details       → full property profile (images + agent) by UUID
-    - compare_properties        → side-by-side comparison of 2-4 properties
-    - create_property            → create or update a property listing (Supabase + Qdrant)
+The structured search, semantic search, comparison, and listing-write functions remain
+on the transitional ToolRegistry adapter. get_property_details is a native LangChain
+tool with Pydantic-validated database records and structured output.
 
 Data-model notes (Property254-compatible, see SQl/schema.sql):
     * Listing agent lives in the normalized `agents` table, referenced by
