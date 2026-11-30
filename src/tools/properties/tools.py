@@ -413,6 +413,88 @@ class SemanticPropertySearchPage(BaseModel):
 	message: str | None = None
 
 
+class PropertyComparisonRecord(BaseModel):
+	"""Validated Supabase property row used for side-by-side comparison."""
+	model_config = ConfigDict(extra="ignore")
+	id: str
+	title: str
+	property_type: str | None = None
+	property_subtype: str | None = None
+	listing_type: str | None = None
+	price_period: str | None = None
+	price: Decimal = Field(ge=0)
+	bedrooms: int | None = Field(default=None, ge=0)
+	bathrooms: int | None = Field(default=None, ge=0)
+	square_meters: Decimal | None = Field(default=None, ge=0)
+	lot_size_sqm: Decimal | None = Field(default=None, ge=0)
+	location: str | None = None
+	city: str | None = None
+	town: str | None = None
+	country: str | None = None
+	amenities: list[str] | None = Field(default_factory=list)
+	furnished: bool | None = None
+	year_built: int | None = None
+	description: str | None = None
+
+
+class PropertyComparisonSummary(BaseModel):
+	"""Typed comparison row returned to the agent."""
+	id: str
+	title: str
+	property_type: str | None = None
+	property_subtype: str | None = None
+	listing_type: str | None = None
+	price_period: str | None = None
+	price: Decimal
+	price_per_sqm: Decimal | None = None
+	bedrooms: int | None = None
+	bathrooms: int | None = None
+	square_meters: Decimal | None = None
+	lot_size_sqm: Decimal | None = None
+	location: str | None = None
+	city: str | None = None
+	town: str | None = None
+	country: str | None = None
+	amenities: list[str] = Field(default_factory=list)
+	furnished: bool | None = None
+	year_built: int | None = None
+	description: str | None = None
+
+
+class BestValueSummary(BaseModel):
+	title: str
+	price_per_sqm: Decimal
+
+
+class MostSpaciousSummary(BaseModel):
+	title: str
+	square_meters: Decimal
+
+
+class BestForFamiliesSummary(BaseModel):
+	title: str
+	bedrooms: int | None = None
+	family_friendly_amenities: list[str]
+
+
+class PropertyComparisonAnalysis(BaseModel):
+	best_value: BestValueSummary | None = None
+	most_spacious: MostSpaciousSummary | None = None
+	best_for_families: BestForFamiliesSummary
+	common_amenities: list[str]
+	unique_amenities: dict[str, list[str]]
+
+
+class PropertyComparisonPage(BaseModel):
+	"""Structured outcome for a two-to-four property comparison."""
+	status: Literal["success", "not_found", "insufficient_matches"]
+	compared: int
+	missing_ids: list[str]
+	properties: list[PropertyComparisonSummary]
+	analysis: PropertyComparisonAnalysis | None = None
+	message: str | None = None
+
+
 class ListingAgentRecord(BaseModel):
 	"""Validated listing-agent fields returned with a property."""
 	model_config = ConfigDict(extra="ignore")
