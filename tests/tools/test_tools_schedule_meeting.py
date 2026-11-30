@@ -4,10 +4,9 @@ import pytest
 from unittest.mock import AsyncMock, patch
 from src.tools.schedule_meeting import (
     schedule_property_viewing,
-    get_my_scheduled_viewings,
+    _get_my_scheduled_viewings,
     cancel_property_viewing,
     ScheduleViewingSchema,
-    GetMyViewingsSchema,
     CancelViewingSchema,
 )
 
@@ -47,12 +46,12 @@ async def test_schedule_property_viewing_success():
 
 @pytest.mark.asyncio
 async def test_get_my_scheduled_viewings():
-    payload = GetMyViewingsSchema(customer_phone="254700000000")
     fake_list = [{"id": "v1", "viewing_date": "2026-09-01"}]
     with patch("src.tools.schedule_meeting.db.get_customer_viewings", new=AsyncMock(return_value=fake_list)):
-        res = await get_my_scheduled_viewings(payload)
+        res = await _get_my_scheduled_viewings("254700000000")
         assert res["total"] == 1
         assert len(res["viewings"]) == 1
+        assert "customer_phone" not in res
 
 
 @pytest.mark.asyncio

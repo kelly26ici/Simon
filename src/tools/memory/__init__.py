@@ -4,6 +4,7 @@ from src.tools.memory.tools import (
     update_conversation_summary,
     notify_owner,
     check_payment_history,
+    search_past_conversations,
 )
 
 __all__ = [
@@ -12,4 +13,5 @@ __all__ = [
     "update_conversation_summary",
     "notify_owner",
     "check_payment_history",
+    "search_past_conversations",
 ]
