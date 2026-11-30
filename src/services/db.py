@@ -491,7 +491,7 @@ class DatabaseClient:
         (array-contains-ALL). `furnished` is retained as a structured column.
         """
         if not self.client:
-            return []
+            raise RuntimeError("Supabase client is not configured; cannot search properties.")
 
         def _advanced_search():
             query = self.client.table("properties").select("*")
@@ -572,9 +572,9 @@ class DatabaseClient:
 
         try:
             return await self._run_sync(_advanced_search)
-        except Exception as exc:
-            logger.exception("Error in search_properties_advanced: {}", exc)
-            return []
+        except Exception:
+            logger.exception("Advanced property search failed.")
+            raise
 
     async def delete_property(self, property_id: str) -> bool:
         """Delete a property by UUID from both Supabase and the Qdrant vector index."""
@@ -608,21 +608,20 @@ class DatabaseClient:
 
         Returns {property_id: [ordered image rows]} with featured first.
         """
-        if not self.client or not property_ids:
+        if not property_ids:
             return {}
-        try:
-            rows = (
-                self.client.table("property_images")
-                .select("*")
-                .in_("property_id", property_ids)
-                .order("is_featured", desc=True)
-                .order("sort_order")
-                .execute()
-                .data or []
-            )
-        except Exception as exc:
-            logger.debug("property_images batch fetch failed: {}", exc)
-            return {}
+        if not self.client:
+            raise RuntimeError("Supabase client is not configured; cannot fetch property images.")
+
+        rows = (
+            self.client.table("property_images")
+            .select("*")
+            .in_("property_id", property_ids)
+            .order("is_featured", desc=True)
+            .order("sort_order")
+            .execute()
+            .data or []
+        )
         grouped: Dict[str, List[Dict[str, Any]]] = {}
         for im in rows:
             grouped.setdefault(str(im["property_id"]), []).append(im)
@@ -630,7 +629,11 @@ class DatabaseClient:
 
     async def get_property_images(self, property_id: str) -> List[Dict[str, Any]]:
         """Ordered image rows for a property (featured first)."""
-        return await self._run_sync(self._sync_get_property_images_batch, [property_id]).get(property_id, [])  # type: ignore[arg-type]
+        images_by_property = await self._run_sync(
+            self._sync_get_property_images_batch,
+            [property_id],
+        )
+        return images_by_property.get(property_id, [])
 
     async def get_property_images_batch(self, property_ids: List[str]) -> Dict[str, List[Dict[str, Any]]]:
         """Ordered image rows for many properties. {property_id: [rows]}."""

@@ -1,9 +1,9 @@
 """
 Agent-facing property tools for the LangChain agent.
 
-The structured search, semantic search, comparison, and listing-write functions remain
-on the transitional ToolRegistry adapter. get_property_details is a native LangChain
-tool with Pydantic-validated database records and structured output.
+Structured property search and property details are native LangChain tools with
+Pydantic-validated inputs, database records, and structured output. Semantic search,
+comparison, and listing-write functions still use the transitional ToolRegistry adapter.
 
 Data-model notes (Property254-compatible, see SQl/schema.sql):
     * Listing agent lives in the normalized `agents` table, referenced by
@@ -27,6 +27,11 @@ from src.tools.registry import registry
 from src.tools.properties.schemas import (
 	SearchPropertiesSchema,
 	SemanticSearchSchema,
+	PropertyType,
+	ListingType,
+	PricePeriod,
+	SortBy,
+	SortOrder,
 	GetPropertyDetailsSchema,
 	ComparePropertiesSchema,
 	CreatePropertySchema,
@@ -59,77 +64,56 @@ def _wa_link(phone: str) -> str:
 	return f"https://wa.me/{digits}"
 
 
-def _image_urls(prop: Dict[str, Any]) -> List[str]:
-	"""Return ordered image URLs for a property row (which may carry dicts or strings)."""
-	images = prop.get("images", [])
-	if not isinstance(images, list):
-		return []
-	urls = []
-	for im in images:
-		if isinstance(im, dict) and im.get("url"):
-			urls.append(im["url"])
-		elif isinstance(im, str):
-			urls.append(im)
-	return urls
-
-
 def _summarize_property(p: Dict[str, Any]) -> Dict[str, Any]:
-	"""Extract a concise, token-efficient summary of a property for search result listings."""
-	amenities = p.get("amenities", [])
-	if isinstance(amenities, list):
-		amenities = amenities[:6]
-	image_urls = _image_urls(p)
-
-	summary = {
-		"id": str(p.get("id", "")),
-		"title": p.get("title", ""),
-		"price": p.get("price", 0),
-		"currency": p.get("currency", "KES"),
-		"price_period": p.get("price_period"),
-		"bedrooms": p.get("bedrooms"),
-		"bathrooms": p.get("bathrooms"),
-		"property_type": p.get("property_type"),
-		"property_subtype": p.get("property_subtype"),
-		"listing_type": p.get("listing_type"),
-		"location": p.get("location", ""),
-		"city": p.get("city", "Nairobi"),
-		"country": p.get("country", "Kenya"),
-		"amenities": amenities,
-		"image": image_urls[0] if image_urls else None,
-		"agent_id": p.get("agent_id"),
-	}
-	if "score" in p:
-		summary["score"] = p["score"]
-	return summary
+	"""Validate and serialize one concise property summary."""
+	record = PropertySearchRecord.model_validate(p)
+	image_urls = [
+		image.url if isinstance(image, PropertyImageRecord) else image
+		for image in (record.images or [])
+		if isinstance(image, str)
+		or (isinstance(image, PropertyImageRecord) and image.url is not None)
+	]
+	amenities = record.amenities[:6] if record.amenities is not None else None
+	summary = PropertySearchSummary(
+		id=record.id,
+		title=record.title,
+		price=record.price,
+		currency=record.currency,
+		price_period=record.price_period,
+		bedrooms=record.bedrooms,
+		bathrooms=record.bathrooms,
+		property_type=record.property_type,
+		property_subtype=record.property_subtype,
+		listing_type=record.listing_type,
+		location=record.location,
+		city=record.city,
+		country=record.country,
+		amenities=amenities,
+		image=image_urls[0] if image_urls else None,
+		agent_id=record.agent_id,
+		score=record.score,
+	)
+	output = summary.model_dump(mode="json")
+	if record.score is None:
+		output.pop("score")
+	return output
 
 
 # ═══════════════════════════════════════════════════════════════════════════════
 # Tool 1: Structured Filter Search
 # ═══════════════════════════════════════════════════════════════════════════════
 
-@registry.register("search_properties", SearchPropertiesSchema)
-async def search_properties(payload: SearchPropertiesSchema) -> Dict[str, Any]:
-	"""
-	Search for properties using structured filters like price range, bedrooms,
-	location, property type, and amenities.
-
-	Use this tool when the customer gives specific, measurable requirements:
-	- "3-bedroom apartment in Kilimani under 15 million"
-	- "Houses for sale in Westlands with at least 4 bedrooms"
-	- "Studio apartments for rent under 30,000 per month"
-
-	Do NOT use this for vague or lifestyle-based queries like "a cozy family
-	home" — use semantic_search_properties for those instead.
-
-	Returns a paginated list of matching properties with concise summary details.
-	"""
+async def _search_properties(
+	payload: SearchPropertiesSchema,
+) -> PropertySearchPage:
+	"""Execute a validated structured search and validate every returned row."""
 	filters: Dict[str, Any] = {}
 
-	if payload.property_type:
+	if payload.property_type is not None:
 		filters["property_type"] = payload.property_type.value
-	if payload.listing_type:
+	if payload.listing_type is not None:
 		filters["listing_type"] = payload.listing_type.value
-	if payload.price_period:
+	if payload.price_period is not None:
 		filters["price_period"] = payload.price_period.value
 	if payload.property_subtype:
 		filters["property_subtype"] = payload.property_subtype
@@ -169,33 +153,89 @@ async def search_properties(payload: SearchPropertiesSchema) -> Dict[str, Any]:
 	filters["limit"] = payload.limit
 	filters["offset"] = payload.offset
 
-	logger.info("Structured search with filters: {}", filters)
-
+	logger.info("Structured property search | filters={}", filters)
 	try:
-		# Attach image galleries so summaries can surface a featured thumbnail.
-		results = await db.search_properties_advanced(**filters, include_images=True)
-	except Exception as exc:
+		rows = await db.search_properties_advanced(**filters, include_images=True)
+	except Exception:
 		logger.exception("Structured property search failed")
-		return {
-			"error": "Property search failed.",
-			"error_type": type(exc).__name__,
-			"detail": str(exc).strip() or repr(exc),
-			"hint": (
-				"The database may be unreachable or the 'properties' table may be "
-				"missing. Do not retry the same search; ask the customer to rephrase "
-				"or inform them listings are temporarily unavailable."
-			),
-		}
+		raise
 
-	summaries = [_summarize_property(p) for p in results]
+	summaries = [_summarize_property(row) for row in rows]
+	result = PropertySearchPage(
+		total=len(summaries),
+		limit=payload.limit,
+		offset=payload.offset,
+		results=summaries,
+	)
 	logger.success("Structured property search succeeded | found={} properties", len(summaries))
+	return result
 
-	return {
-		"total": len(summaries),
-		"limit": payload.limit,
-		"offset": payload.offset,
-		"results": summaries,
-	}
+
+@tool(args_schema=SearchPropertiesSchema)
+async def search_properties(
+	property_type: PropertyType | None = None,
+	listing_type: ListingType | None = None,
+	price_period: PricePeriod | None = None,
+	property_subtype: str | None = None,
+	min_price: float | None = None,
+	max_price: float | None = None,
+	bedrooms: int | None = None,
+	min_bedrooms: int | None = None,
+	bathrooms: int | None = None,
+	min_sqm: float | None = None,
+	max_sqm: float | None = None,
+	min_lot_size_sqm: float | None = None,
+	max_lot_size_sqm: float | None = None,
+	location: str | None = None,
+	town: str | None = None,
+	city: str | None = None,
+	country: str | None = None,
+	amenities: List[str] | None = None,
+	furnished: bool | None = None,
+	sort_by: SortBy = SortBy.price,
+	sort_order: SortOrder = SortOrder.asc,
+	limit: int = 5,
+	offset: int = 0,
+) -> Dict[str, Any]:
+	"""
+	Search available properties using measurable requirements such as price,
+	bedrooms, location, property type, listing purpose, size, and amenities.
+
+	Use this for specific requirements (for example, a two-bedroom apartment
+	in Kilimani under KES 15 million). Use semantic_search_properties instead
+	for vague or lifestyle-based descriptions.
+
+	Returns a paginated list of validated property summaries. A valid search with
+	no matches returns an empty results list. Database failures and malformed
+	property rows are surfaced rather than disguised as zero matches.
+	"""
+	payload = SearchPropertiesSchema(
+		property_type=property_type,
+		listing_type=listing_type,
+		price_period=price_period,
+		property_subtype=property_subtype,
+		min_price=min_price,
+		max_price=max_price,
+		bedrooms=bedrooms,
+		min_bedrooms=min_bedrooms,
+		bathrooms=bathrooms,
+		min_sqm=min_sqm,
+		max_sqm=max_sqm,
+		min_lot_size_sqm=min_lot_size_sqm,
+		max_lot_size_sqm=max_lot_size_sqm,
+		location=location,
+		town=town,
+		city=city,
+		country=country,
+		amenities=amenities,
+		furnished=furnished,
+		sort_by=sort_by,
+		sort_order=sort_order,
+		limit=limit,
+		offset=offset,
+	)
+	result = await _search_properties(payload)
+	return result.model_dump(mode="json")
 
 
 # ═══════════════════════════════════════════════════════════════════════════════
@@ -277,6 +317,58 @@ class PropertyImageRecord(BaseModel):
 	"""Validated property image record returned by the database."""
 	model_config = ConfigDict(extra="ignore")
 	url: str | None = None
+
+
+class PropertySearchRecord(BaseModel):
+	"""Validated property row used to build concise search results."""
+	model_config = ConfigDict(extra="ignore")
+
+	id: str
+	title: str
+	price: Decimal = Field(ge=0)
+	currency: str = "KES"
+	price_period: str | None = None
+	bedrooms: int | None = None
+	bathrooms: int | None = None
+	property_type: str | None = None
+	property_subtype: str | None = None
+	listing_type: str | None = None
+	location: str | None = None
+	city: str | None = None
+	country: str | None = None
+	amenities: list[str] | None = Field(default_factory=list)
+	images: list[PropertyImageRecord | str] | None = Field(default_factory=list)
+	agent_id: str | None = None
+	score: float | None = None
+
+
+class PropertySearchSummary(BaseModel):
+	"""Structured property search result returned to the agent."""
+	id: str
+	title: str
+	price: Decimal
+	currency: str
+	price_period: str | None = None
+	bedrooms: int | None = None
+	bathrooms: int | None = None
+	property_type: str | None = None
+	property_subtype: str | None = None
+	listing_type: str | None = None
+	location: str | None = None
+	city: str | None = None
+	country: str | None = None
+	amenities: list[str] | None = None
+	image: str | None = None
+	agent_id: str | None = None
+	score: float | None = None
+
+
+class PropertySearchPage(BaseModel):
+	"""Paginated property search response."""
+	total: int
+	limit: int
+	offset: int
+	results: list[PropertySearchSummary]
 
 
 class ListingAgentRecord(BaseModel):

@@ -1,5 +1,8 @@
 """Tests for property schemas in src/tools/properties/schemas.py."""
 
+import pytest
+from pydantic import ValidationError
+
 from src.tools.properties.schemas import (
     PropertyType,
     ListingType,
@@ -63,3 +66,31 @@ def test_create_property_schema_rejects_negative_price():
             price=-100,
             location="Karen",
         )
+
+
+
+@pytest.mark.parametrize(
+    ("lower_field", "upper_field"),
+    [
+        ("min_price", "max_price"),
+        ("min_sqm", "max_sqm"),
+        ("min_lot_size_sqm", "max_lot_size_sqm"),
+    ],
+)
+def test_search_properties_schema_rejects_inverted_ranges(lower_field, upper_field):
+    with pytest.raises(ValidationError):
+        SearchPropertiesSchema(**{lower_field: 10, upper_field: 5})
+
+
+@pytest.mark.parametrize(
+    ("lower_field", "upper_field"),
+    [
+        ("min_price", "max_price"),
+        ("min_sqm", "max_sqm"),
+        ("min_lot_size_sqm", "max_lot_size_sqm"),
+    ],
+)
+def test_search_properties_schema_accepts_ordered_ranges(lower_field, upper_field):
+    schema = SearchPropertiesSchema(**{lower_field: 5, upper_field: 10})
+    assert getattr(schema, lower_field) == 5
+    assert getattr(schema, upper_field) == 10

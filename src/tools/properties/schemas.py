@@ -14,7 +14,7 @@ from __future__ import annotations
 from enum import Enum
 from typing import List, Optional
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 
 
 # ── Enums ────────────────────────────────────────────────────────────────────
@@ -104,6 +104,20 @@ class SearchPropertiesSchema(BaseModel):
 	sort_order: SortOrder = Field(default=SortOrder.asc, description="Sort direction")
 	limit: int = Field(default=5, ge=1, le=20, description="Maximum number of results to return")
 	offset: int = Field(default=0, ge=0, description="Number of results to skip (for pagination)")
+
+	@model_validator(mode="after")
+	def validate_search_ranges(self) -> "SearchPropertiesSchema":
+		ranges = (
+			("min_price", "max_price"),
+			("min_sqm", "max_sqm"),
+			("min_lot_size_sqm", "max_lot_size_sqm"),
+		)
+		for lower_name, upper_name in ranges:
+			lower = getattr(self, lower_name)
+			upper = getattr(self, upper_name)
+			if lower is not None and upper is not None and lower > upper:
+				raise ValueError(f"{lower_name} must be less than or equal to {upper_name}.")
+		return self
 
 
 # ── Tool 2: Semantic Search ──────────────────────────────────────────────────

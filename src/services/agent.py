@@ -181,7 +181,7 @@ def _registered_tools() -> list[BaseTool]:
     from src.tools.finance import calculate_mortgage
     from src.tools.support import get_support_contact
     from src.tools.tavily import web_search
-    from src.tools.properties.tools import get_property_details
+    from src.tools.properties.tools import get_property_details, search_properties
 
     registry_tools = [
         registry_tool_adapter(tool) for tool in registry.get_registered_tools()
@@ -191,6 +191,7 @@ def _registered_tools() -> list[BaseTool]:
         get_support_contact,
         web_search,
         get_property_details,
+        search_properties,
     ]
     tools = [*registry_tools, *native_tools]
     logger.info(
