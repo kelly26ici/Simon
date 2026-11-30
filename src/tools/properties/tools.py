@@ -16,7 +16,7 @@ Data-model notes (Property254-compatible, see SQl/schema.sql):
 
 from __future__ import annotations
 
-from decimal import Decimal
+from decimal import Decimal, ROUND_HALF_UP
 from typing import Any, Dict, List, Literal
 
 from langchain_core.tools import tool
@@ -656,89 +656,96 @@ async def get_property_details(property_id: str) -> Dict[str, Any]:
 # Tool 4: Property Comparison
 # ═══════════════════════════════════════════════════════════════════════════════
 
-@registry.register("compare_properties", ComparePropertiesSchema)
-async def compare_properties(payload: ComparePropertiesSchema) -> Dict[str, Any]:
-	"""
-	Compare 2-4 properties side by side. Fetches full details for each property
-	and computes a structured comparison including:
+async def _compare_properties(
+	payload: ComparePropertiesSchema,
+) -> PropertyComparisonPage:
+	"""Load requested properties and calculate a typed, decimal-safe comparison."""
+	property_records: list[PropertyComparisonRecord] = []
+	missing_ids: list[str] = []
 
-	- Price comparison (absolute and per sqm)
-	- Size, bedrooms, bathrooms, location
-	- Amenities overlap and differences
-	- Best value (lowest price per sqm)
-	- Best for families based on size and amenity feature tags (garden, security, gated, pet-friendly)
+	for property_id in payload.property_ids:
+		property_row = await db.get_property_by_id(property_id)
+		if property_row is None:
+			missing_ids.append(property_id)
+			continue
+		property_records.append(PropertyComparisonRecord.model_validate(property_row))
 
-	Use this when a customer asks:
-	- "Which of these two is better?"
-	- "Compare these three apartments for me"
-	- "What's the difference between property A and property B?"
+	if not property_records:
+		logger.warning("Property comparison found no matching records | ids={}", payload.property_ids)
+		return PropertyComparisonPage(
+			status="not_found",
+			compared=0,
+			missing_ids=missing_ids,
+			properties=[],
+			message="None of the requested properties were found. They may have been removed or sold.",
+		)
 
-	The property IDs come from search_properties or semantic_search_properties
-	results — always search first, then compare the top results.
-	"""
-	properties: List[Dict[str, Any]] = []
-	missing: List[str] = []
+	comparison_rows: list[PropertyComparisonSummary] = []
+	for property_record in property_records:
+		price_per_sqm = None
+		if property_record.square_meters is not None and property_record.square_meters > 0:
+			price_per_sqm = (
+				property_record.price / Decimal(str(property_record.square_meters))
+			).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
 
-	for pid in payload.property_ids:
-		prop = await db.get_property_by_id(pid)
-		if prop:
-			properties.append(prop)
-		else:
-			missing.append(pid)
+		comparison_rows.append(
+			PropertyComparisonSummary(
+				id=property_record.id,
+				title=property_record.title,
+				property_type=property_record.property_type,
+				property_subtype=property_record.property_subtype,
+				listing_type=property_record.listing_type,
+				price_period=property_record.price_period,
+				price=property_record.price,
+				price_per_sqm=price_per_sqm,
+				bedrooms=property_record.bedrooms,
+				bathrooms=property_record.bathrooms,
+				square_meters=property_record.square_meters,
+				lot_size_sqm=property_record.lot_size_sqm,
+				location=property_record.location,
+				city=property_record.city,
+				town=property_record.town,
+				country=property_record.country,
+				amenities=property_record.amenities or [],
+				furnished=property_record.furnished,
+				year_built=property_record.year_built,
+				description=property_record.description,
+			)
+		)
 
-	if not properties:
-		logger.warning("Property comparison failed: none of requested IDs found {}", payload.property_ids)
-		return {"error": "None of the requested properties were found. They may have been removed or sold."}
+	if len(comparison_rows) < 2:
+		logger.warning(
+			"Property comparison has insufficient matches | found={} missing_ids={}",
+			len(comparison_rows),
+			missing_ids,
+		)
+		return PropertyComparisonPage(
+			status="insufficient_matches",
+			compared=len(comparison_rows),
+			missing_ids=missing_ids,
+			properties=comparison_rows,
+			message=(
+				f"At least 2 valid properties are needed for comparison. "
+				f"Only {len(comparison_rows)} was found."
+			),
+		)
 
-	if len(properties) < 2:
-		logger.warning("Property comparison failed: insufficient properties ({})", len(properties))
-		return {
-			"error": "At least 2 valid properties are needed for comparison. "
-				   f"Only {len(properties)} found. Missing: {missing}",
-		}
+	best_value = min(
+		(property_row for property_row in comparison_rows if property_row.price_per_sqm is not None),
+		key=lambda property_row: property_row.price_per_sqm,
+		default=None,
+	)
+	properties_with_known_area = [
+		property_row for property_row in comparison_rows
+		if property_row.square_meters is not None
+	]
+	most_spacious = max(
+		properties_with_known_area,
+		key=lambda property_row: property_row.square_meters,
+		default=None,
+	)
 
-	# ── Build comparison ─────────────────────────────────────────────────
-	comparison_rows = []
-	for p in properties:
-		price = float(p.get("price", 0))
-		sqm = float(p.get("square_meters", 0) or 0)
-		price_per_sqm = round(price / sqm, 2) if sqm > 0 else None
-		amenities = p.get("amenities", []) or []
-
-		comparison_rows.append({
-			"id": str(p["id"]),
-			"title": p.get("title", "Untitled"),
-			"property_type": p.get("property_type", ""),
-			"property_subtype": p.get("property_subtype"),
-			"listing_type": p.get("listing_type", ""),
-			"price_period": p.get("price_period"),
-			"price": price,
-			"price_per_sqm": price_per_sqm,
-			"bedrooms": p.get("bedrooms", 0) or 0,
-			"bathrooms": p.get("bathrooms", 0) or 0,
-			"square_meters": sqm,
-			"lot_size_sqm": p.get("lot_size_sqm"),
-			"location": p.get("location", ""),
-			"city": p.get("city", ""),
-			"town": p.get("town"),
-			"country": p.get("country"),
-			"amenities": amenities,
-			"furnished": p.get("furnished", False),
-			"year_built": p.get("year_built"),
-			"description": p.get("description", ""),
-		})
-
-	# ── Compute insights ─────────────────────────────────────────────────
-	# Best value (lowest price per sqm)
-	with_price_per_sqm = [r for r in comparison_rows if r["price_per_sqm"] is not None]
-	best_value = min(with_price_per_sqm, key=lambda r: r["price_per_sqm"]) if with_price_per_sqm else None
-
-	# Most spacious
-	most_spacious = max(comparison_rows, key=lambda r: r["square_meters"])
-
-	# Best for families (more bedrooms/bathrooms + family-friendly amenities).
-	# Feature tags are now folded into the `amenities` array.
-	FAMILY_AMENITY_WEIGHTS = {
+	family_amenity_weights = {
 		"garden": 3,
 		"gated": 2,
 		"pet_allowed": 1,
@@ -746,52 +753,87 @@ async def compare_properties(payload: ComparePropertiesSchema) -> Dict[str, Any]
 		"parking": 1,
 	}
 
-	def family_score(r: Dict[str, Any]) -> int:
-		score = r["bedrooms"] * 2 + (r["bathrooms"] or 0)
-		r_amenities = {a.lower() for a in (r.get("amenities") or [])}
-		for tag, weight in FAMILY_AMENITY_WEIGHTS.items():
-			if tag in r_amenities:
-				score += weight
-		return score
+	def family_score(property_row: PropertyComparisonSummary) -> int:
+		score = (property_row.bedrooms or 0) * 2 + (property_row.bathrooms or 0)
+		amenity_tags = {amenity.lower() for amenity in property_row.amenities}
+		return score + sum(
+			weight
+			for amenity, weight in family_amenity_weights.items()
+			if amenity in amenity_tags
+		)
 
-	best_family = max(comparison_rows, key=family_score)
+	best_for_families = max(comparison_rows, key=family_score)
 
-	# Amenity overlap
-	all_amenities = set()
-	for r in comparison_rows:
-		all_amenities.update(a.lower() for a in (r["amenities"] or []))
-	common_amenities = all_amenities.copy()
-	for r in comparison_rows:
-		common_amenities &= {a.lower() for a in (r["amenities"] or [])}
+	amenity_sets = [
+		{amenity.lower() for amenity in property_row.amenities}
+		for property_row in comparison_rows
+	]
+	common_amenities = set.intersection(*amenity_sets) if amenity_sets else set()
+	unique_amenities = {
+		property_row.title: sorted(
+			{amenity.lower() for amenity in property_row.amenities} - common_amenities
+		)
+		for property_row in comparison_rows
+	}
 
-	# Unique amenities per property
-	unique_amenities = {}
-	for r in comparison_rows:
-		unique_amenities[r["title"]] = list({a.lower() for a in (r["amenities"] or [])} - common_amenities)
+	analysis = PropertyComparisonAnalysis(
+		best_value=(
+			BestValueSummary(
+				title=best_value.title,
+				price_per_sqm=best_value.price_per_sqm,
+			)
+			if best_value is not None
+			else None
+		),
+		most_spacious=(
+			MostSpaciousSummary(
+				title=most_spacious.title,
+				square_meters=most_spacious.square_meters,
+			)
+			if most_spacious is not None
+			else None
+		),
+		best_for_families=BestForFamiliesSummary(
+			title=best_for_families.title,
+			bedrooms=best_for_families.bedrooms,
+			family_friendly_amenities=[
+				amenity
+				for amenity in family_amenity_weights
+				if amenity in {tag.lower() for tag in best_for_families.amenities}
+			],
+		),
+		common_amenities=sorted(common_amenities),
+		unique_amenities=unique_amenities,
+	)
 
 	logger.success("Property comparison computed successfully | compared={}", len(comparison_rows))
-	return {
-		"compared": len(comparison_rows),
-		"missing_ids": missing if missing else None,
-		"properties": comparison_rows,
-		"analysis": {
-			"best_value": {
-				"title": best_value["title"],
-				"price_per_sqm": best_value["price_per_sqm"],
-			} if best_value else None,
-			"most_spacious": {
-				"title": most_spacious["title"],
-				"square_meters": most_spacious["square_meters"],
-			},
-			"best_for_families": {
-				"title": best_family["title"],
-				"bedrooms": best_family["bedrooms"],
-				"family_friendly_amenities": [a for a in FAMILY_AMENITY_WEIGHTS if a in {a2.lower() for a2 in (best_family["amenities"] or [])}],
-			},
-			"common_amenities": list(common_amenities) if common_amenities else [],
-			"unique_amenities": unique_amenities,
-		},
-	}
+	return PropertyComparisonPage(
+		status="success",
+		compared=len(comparison_rows),
+		missing_ids=missing_ids,
+		properties=comparison_rows,
+		analysis=analysis,
+	)
+
+
+@tool(args_schema=ComparePropertiesSchema)
+async def compare_properties(property_ids: List[str]) -> Dict[str, Any]:
+	"""
+	Compare two to four listings using validated property details.
+
+	The result includes decimal-safe price and price-per-square-metre values,
+	space and family-fit summaries, shared amenities, and amenities unique to
+	each property. Database errors are raised; missing records are listed
+	explicitly and do not prevent comparing the remaining valid records.
+	"""
+	payload = ComparePropertiesSchema(property_ids=property_ids)
+	result = await _compare_properties(payload)
+	response = result.model_dump(mode="json")
+	if result.message is None:
+		response.pop("message")
+	if result.analysis is None:
+		response.pop("analysis")
+	return response
 
 
 # ═══════════════════════════════════════════════════════════════════════════════
