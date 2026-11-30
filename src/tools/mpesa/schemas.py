@@ -55,6 +55,8 @@ class STKPushResult(BaseModel):
     merchant_request_id: str
     customer_message: str
     state: TransactionState = TransactionState.PENDING
+    persistence_status: Literal["persisted", "degraded"] = "persisted"
+    warning: Optional[str] = None
 
 
 class TransactionStatus(BaseModel):
@@ -64,8 +66,9 @@ class TransactionStatus(BaseModel):
     state: TransactionState
     amount: Optional[float] = None
     mpesa_receipt: Optional[str] = None
-    phone_number: Optional[str] = None
     result_desc: Optional[str] = None
+    persistence_status: Literal["persisted", "degraded"] = "persisted"
+    warning: Optional[str] = None
 
 
 class C2BRegisterSchema(BaseModel):
