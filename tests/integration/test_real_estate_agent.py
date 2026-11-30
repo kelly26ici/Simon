@@ -88,8 +88,8 @@ async def test_get_support_contact():
 async def test_calculate_mortgage():
     payload = MortgageCalculatorSchema(
         property_price=Decimal("20000000.00"),
-        down_payment_percentage=20.0,
-        interest_rate_annual=13.5,
+        down_payment_percentage=Decimal("20.00"),
+        interest_rate_annual=Decimal("13.50"),
         loan_term_years=20,
     )
     result = await calculate_mortgage.ainvoke(payload.model_dump(mode="json"))
