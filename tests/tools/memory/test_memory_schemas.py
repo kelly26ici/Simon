@@ -12,11 +12,11 @@ from src.tools.memory.schemas import (
 
 
 
-
 def test_search_past_conversations_input_defaults():
     schema = SearchPastConversationsInput()
     assert schema.limit == 20
     assert schema.offset == 0
+
 
 def test_save_customer_fact_schema_get_field_and_value():
     s = SaveCustomerFactSchema(phone_number="254700000000", field="budget_range", value="10M KES")
