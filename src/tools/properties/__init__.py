@@ -257,8 +257,14 @@ async def index_all_properties(concurrency: int = 6) -> int:
     failed_batches = [
         (batches[index][0], result)
         for index, result in enumerate(batch_results)
-        if isinstance(result, Exception)
+        if isinstance(result, BaseException)
     ]
+    cancelled_batch = next(
+        (error for _, error in failed_batches if isinstance(error, asyncio.CancelledError)),
+        None,
+    )
+    if cancelled_batch is not None:
+        raise cancelled_batch
     if failed_batches:
         for batch_idx, error in failed_batches:
             logger.error(
