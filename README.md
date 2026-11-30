@@ -180,7 +180,7 @@ Legacy registry-backed tools are imported for side-effect registration in [`src/
 | `search_properties` | Native LangChain tool with Pydantic input and result validation, decimal-safe listing prices, range validation, and structured Supabase filters; database failures are surfaced instead of reported as empty results |
 | `semantic_search_properties` | Native LangChain tool using Cloudflare embeddings and Qdrant; Pydantic-validated results and decimal-safe prices, with optional structured filters; provider and vector-store failures surface as tool errors |
 | `get_property_details` | Native LangChain read-only tool returning validated property details, decimal-safe prices, and an explicit listing-agent status |
-| `compare_properties` | Compares two to four property IDs and calculates value, price per square meter, size, family fit, common amenities, unique amenities, and missing IDs |
+| `compare_properties` | Native LangChain tool with Pydantic-validated listing records and outcomes, Decimal-safe prices and price-per-square-metre calculations, family fit, amenity overlap, and explicit missing IDs |
 | `create_property` | Creates or updates a property listing in Supabase and immediately indexes it in Qdrant for semantic search |
 
 Supported property types include `house`, `apartment`, `land`, `commercial`, `townhouse`, `villa`, `cottage`, `penthouse`, and `studio`. Supported listing types are `sale` and `rent`.
