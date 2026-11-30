@@ -233,6 +233,7 @@ async def ask_llm(
     channel: str = "unknown",
     actor_role: str = "customer",
     payment_authorized: bool = False,
+    payment_amount: int | None = None,
 ):
     """Run the shared LangChain agent and return the legacy output_text shape."""
     from src.services.agent import invoke_agent
@@ -245,6 +246,7 @@ async def ask_llm(
             channel=channel,
             actor_role=actor_role,
             payment_authorized=payment_authorized,
+            payment_amount=payment_amount,
             max_tool_iterations=max_tool_iterations,
         )
     except Exception as exc:
