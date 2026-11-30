@@ -740,12 +740,8 @@ class DatabaseClient:
     async def get_agents_by_ids(self, agent_ids: List[str]) -> Dict[str, Optional[Dict[str, Any]]]:
         return await self._run_sync(self._sync_get_agents_by_ids, agent_ids)  # type: ignore[arg-type]
 
-    async def upsert_agent(self, agent_data: Dict[str, Any]) -> Optional[Dict[str, Any]]:
-        """Find-or-create a listing agent by normalized phone and/or email.
-
-        Accepts {first_name, last_name, email, phone, agency_name, bio, ...}.
-        Returns the existing or freshly created agent row (with id).
-        """
+    async def upsert_agent(self, agent_data: Dict[str, Any]) -> Dict[str, Any]:
+        """Find-or-create a listing agent and return the persisted row."""
         if not self.client:
             raise RuntimeError("Supabase client is not configured; cannot save a listing agent.")
 
@@ -762,15 +758,24 @@ class DatabaseClient:
             if not found and email:
                 r = self.client.table("agents").select("*").eq("email", email).maybe_single().execute()
                 found = getattr(r, "data", None) or None
-            # Supabase returns a *list* of rows; callers expect a single dict
-            # (the upserted row), matching the -> Optional[Dict[str, Any]] contract.
             if found:
-                res = self.client.table("agents").update(base).eq("id", found["id"]).execute()
-                return (res.data or [None])[0]
-            res = self.client.table("agents").insert(base).execute()
-            return (res.data or [None])[0]
+                response = self.client.table("agents").update(base).eq("id", found["id"]).execute()
+            else:
+                response = self.client.table("agents").insert(base).execute()
 
-        return await self._run_sync(_upsert)
+            if not response.data:
+                raise RuntimeError("Supabase agent upsert returned no row.")
+            return response.data[0]
+
+        try:
+            return await self._run_sync(_upsert)
+        except Exception:
+            logger.exception(
+                "Failed to upsert listing agent | phone_present={} email_present={}",
+                bool(phone),
+                bool(email),
+            )
+            raise
 
     async def get_property_full(self, property_id: str) -> Optional[Dict[str, Any]]:
         """Property row + ordered images + agent profile (single source of truth)."""
