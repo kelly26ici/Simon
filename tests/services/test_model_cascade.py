@@ -164,3 +164,23 @@ def test_staff_identity_uses_server_allowlist():
         assert is_staff_phone("0711000000")
         assert not is_staff_phone("254700000000")
         assert not is_staff_phone(None)
+
+
+def test_explicit_stk_request_allows_direct_affirmative_requests():
+    assert _explicit_stk_amount("Can you send an STK push for KES 5,000?") == 5000
+    assert _explicit_stk_amount("I need you to initiate a payment prompt for KSH 125") == 125
+
+
+def test_explicit_stk_request_rejects_negated_requests():
+    assert _explicit_stk_amount("Don't send an STK push for KES 5,000") is None
+    assert _explicit_stk_amount("Do not initiate a payment prompt for KSH 125") is None
+    assert _explicit_stk_amount("I am not asking you to send an STK push for KES 5,000") is None
+    assert _explicit_stk_amount("Never trigger an STK push for KES 5,000") is None
+
+
+def test_explicit_stk_request_rejects_questions_and_hypotheticals():
+    assert _explicit_stk_amount("How do I send an STK push for KES 5,000?") is None
+    assert _explicit_stk_amount("Do you send an STK push for KES 5,000?") is None
+    assert _explicit_stk_amount("What happens if you send an STK push for KES 5,000?") is None
+    assert _explicit_stk_amount("Could I ask you to send an STK push for KES 5,000?") is None
+    assert _explicit_stk_amount("Please send an STK push for KES 5,000 only if I confirm") is None
