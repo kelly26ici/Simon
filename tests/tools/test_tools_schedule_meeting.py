@@ -38,10 +38,12 @@ async def test_schedule_property_viewing_success():
     with patch("src.tools.schedule_meeting.db.create_scheduled_viewing", new=AsyncMock(return_value=fake_viewing)), \
          patch("src.tools.schedule_meeting.db.get_property_by_id", new=AsyncMock(return_value=fake_property)), \
          patch("src.tools.schedule_meeting.db.get_agent", new=AsyncMock(return_value=fake_agent)), \
-         patch("src.tools.schedule_meeting.db.upsert_customer_profile", new=AsyncMock()):
+         patch("src.tools.schedule_meeting.db.upsert_customer_profile", new=AsyncMock(return_value={"whatsapp_id": "254700000000"})):
         res = await schedule_property_viewing(payload)
         assert res["status"] == "confirmed"
         assert res["booking_id"] == "view_abc123"
+        assert res["profile_update_status"] == "updated"
+        assert res["warnings"] == []
 
 
 @pytest.mark.asyncio
@@ -60,3 +62,38 @@ async def test_cancel_property_viewing():
     with patch("src.tools.schedule_meeting.db.cancel_scheduled_viewing", new=AsyncMock(return_value=True)):
         res = await cancel_property_viewing(payload)
         assert res["status"] == "success"
+
+
+
+@pytest.mark.asyncio
+async def test_viewing_booking_remains_confirmed_when_profile_enrichment_fails():
+    payload = ScheduleViewingSchema(
+        customer_phone="254700000000",
+        customer_name="John Doe",
+        preferred_date_time="2026-09-01 14:00",
+        property_id="prop_123",
+    )
+    fake_viewing = {"id": "view_abc123", "status": "confirmed"}
+    with (
+        patch(
+            "src.tools.schedule_meeting.db.create_scheduled_viewing",
+            new=AsyncMock(return_value=fake_viewing),
+        ) as create_viewing,
+        patch(
+            "src.tools.schedule_meeting.db.get_property_by_id",
+            new=AsyncMock(return_value=None),
+        ),
+        patch(
+            "src.tools.schedule_meeting.db.upsert_customer_profile",
+            new=AsyncMock(side_effect=RuntimeError("profile store unavailable")),
+        ),
+    ):
+        result = await schedule_property_viewing(payload)
+
+    assert result["status"] == "confirmed"
+    assert result["booking_id"] == "view_abc123"
+    assert result["profile_update_status"] == "failed"
+    assert result["warnings"] == [
+        "The viewing was booked, but the preferred name was not saved to the customer profile."
+    ]
+    create_viewing.assert_awaited_once()
