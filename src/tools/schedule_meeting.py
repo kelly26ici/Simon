@@ -110,6 +110,8 @@ async def schedule_property_viewing(payload: ScheduleViewingSchema) -> Dict[str,
         duration_minutes=payload.duration_minutes,
         notes=payload.notes,
     )
+    if not viewing or not viewing.get("id"):
+        raise RuntimeError("Viewing creation returned no persisted booking ID.")
 
     profile_update_status = "not_requested"
     warnings: list[str] = []
