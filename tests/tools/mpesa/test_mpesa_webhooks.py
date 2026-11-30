@@ -100,6 +100,47 @@ async def test_success_callback_persists_before_updating_cache():
 
 
 @pytest.mark.asyncio
+async def test_success_callback_accepts_string_zero_result_code():
+    metadata = [
+        {"Name": "Amount", "Value": 5000},
+        {"Name": "MpesaReceiptNumber", "Value": "RCP123"},
+        {"Name": "PhoneNumber", "Value": 254700000000},
+    ]
+    with (
+        patch("src.tools.mpesa.webhooks.MPESA_WEBHOOK_SECRET", "test_secret"),
+        patch("src.tools.mpesa.webhooks.transaction_store.get", new=AsyncMock(return_value={})),
+        patch("src.tools.mpesa.webhooks.transaction_store.set", new=AsyncMock()),
+        patch("src.tools.mpesa.webhooks.db.save_mpesa_transaction", new=AsyncMock()) as save,
+        patch("src.tools.mpesa.webhooks._mark_seen", new=AsyncMock(return_value=True)),
+    ):
+        response = await handle_stk_callback(
+            "test_secret",
+            make_request(callback_payload("0", metadata)),
+        )
+
+    assert response.status_code == 200
+    assert save.await_args.args[1]["state"] == TransactionState.SUCCESS.value
+
+
+@pytest.mark.asyncio
+async def test_cancelled_callback_accepts_string_1032_result_code():
+    with (
+        patch("src.tools.mpesa.webhooks.MPESA_WEBHOOK_SECRET", "test_secret"),
+        patch("src.tools.mpesa.webhooks.transaction_store.get", new=AsyncMock(return_value={})),
+        patch("src.tools.mpesa.webhooks.transaction_store.set", new=AsyncMock()),
+        patch("src.tools.mpesa.webhooks.db.save_mpesa_transaction", new=AsyncMock()) as save,
+        patch("src.tools.mpesa.webhooks._mark_seen", new=AsyncMock(return_value=True)),
+    ):
+        response = await handle_stk_callback(
+            "test_secret",
+            make_request(callback_payload("1032")),
+        )
+
+    assert response.status_code == 200
+    assert save.await_args.args[1]["state"] == TransactionState.CANCELLED.value
+
+
+@pytest.mark.asyncio
 async def test_failure_callback_is_persisted_and_acknowledged():
     events = []
 
