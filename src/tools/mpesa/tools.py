@@ -111,16 +111,22 @@ async def send_stk_push(payload: MpesaPaymentSchema) -> STKPushResult:
 @registry.register("check_transaction_status", CheckStatusSchema)
 async def check_transaction_status(payload: CheckStatusSchema) -> TransactionStatus:
     """
-    Check the current status of a payment previously started with
-    send_stk_push.
-
-    Checks local state first (updated instantly by Daraja's callback when
-    it arrives). Falls back to querying Daraja directly if no callback has
-    landed yet - useful if the customer asks "did it go through?" before
-    the callback has had time to arrive, or if a callback was missed.
+    Check a payment using the durable Supabase record first, with the local
+    transaction cache retained only for a request whose first persistence
+    attempt was explicitly reported as degraded.
     """
     checkout_request_id = payload.checkout_request_id
-    record = await transaction_store.get(checkout_request_id)
+    record = await db.get_mpesa_transaction(checkout_request_id)
+    persistence_status = "persisted"
+    warning = None
+
+    if record is None:
+        record = await transaction_store.get(checkout_request_id)
+        persistence_status = "degraded"
+        warning = (
+            "No durable transaction record was found. Any status shown is based "
+            "on temporary local state and may not be available on another worker."
+        )
 
     if record and record.get("state") != TransactionState.PENDING.value:
         return TransactionStatus(
@@ -128,23 +134,32 @@ async def check_transaction_status(payload: CheckStatusSchema) -> TransactionSta
             state=TransactionState(record["state"]),
             amount=record.get("amount"),
             mpesa_receipt=record.get("mpesa_receipt"),
-            phone_number=record.get("phone_number"),
             result_desc=record.get("result_desc"),
+            persistence_status=persistence_status,
+            warning=warning,
         )
 
-    # No definitive local state yet - ask Daraja directly. I only want to
-    # catch "couldn't reach Daraja" here and report that back as still-
-    # pending. Anything else is a real bug on my end and I want it to
-    # surface instead of getting quietly relabelled as "pending".
     try:
         body = await mpesa_client.query_stk_status(checkout_request_id)
-    except (TransportError, TimeoutException) as e:
-        logger.warning("Status query unreachable for {}: {}", checkout_request_id, e)
-        return TransactionStatus(checkout_request_id=checkout_request_id, state=TransactionState.PENDING)
+    except (TransportError, TimeoutException) as exc:
+        logger.warning("Status query unreachable | checkout_request_id={} error={}", checkout_request_id, exc)
+        return TransactionStatus(
+            checkout_request_id=checkout_request_id,
+            state=TransactionState.PENDING,
+            amount=record.get("amount") if record else None,
+            persistence_status=persistence_status,
+            warning=warning,
+        )
 
     result_code = body.get("ResultCode")
     if result_code is None:
-        return TransactionStatus(checkout_request_id=checkout_request_id, state=TransactionState.PENDING)
+        return TransactionStatus(
+            checkout_request_id=checkout_request_id,
+            state=TransactionState.PENDING,
+            amount=record.get("amount") if record else None,
+            persistence_status=persistence_status,
+            warning=warning,
+        )
 
     if str(result_code) == "0":
         state = TransactionState.SUCCESS
@@ -153,13 +168,38 @@ async def check_transaction_status(payload: CheckStatusSchema) -> TransactionSta
     else:
         state = TransactionState.FAILED
 
-    await transaction_store.update(checkout_request_id, state=state.value, result_desc=body.get("ResultDesc"))
-    logger.success("M-Pesa status query resolved | checkout_request_id={} state={}", checkout_request_id, state.value)
+    updated_record = {
+        **(record or {}),
+        "checkout_request_id": checkout_request_id,
+        "state": state.value,
+        "result_desc": body.get("ResultDesc"),
+    }
+    try:
+        await db.save_mpesa_transaction(checkout_request_id, updated_record)
+        persistence_status = "persisted"
+        warning = None
+    except Exception:
+        logger.exception("Daraja status resolved but transaction state could not be persisted.")
+        persistence_status = "degraded"
+        warning = (
+            "Daraja returned a payment status, but Simon could not save the updated "
+            "transaction record."
+        )
+
+    await transaction_store.set(checkout_request_id, updated_record)
+    logger.success(
+        "M-Pesa status query resolved | checkout_request_id={} state={} persistence_status={}",
+        checkout_request_id,
+        state.value,
+        persistence_status,
+    )
 
     return TransactionStatus(
         checkout_request_id=checkout_request_id,
         state=state,
         result_desc=body.get("ResultDesc"),
         amount=record.get("amount") if record else None,
-        phone_number=record.get("phone_number") if record else None,
+        mpesa_receipt=record.get("mpesa_receipt") if record else None,
+        persistence_status=persistence_status,
+        warning=warning,
     )
