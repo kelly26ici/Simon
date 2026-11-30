@@ -269,3 +269,57 @@ async def test_create_pending_mpesa_transaction_propagates_query_errors():
                 "ws_CO_12345",
                 {"state": "pending"},
             )
+
+
+@pytest.mark.asyncio
+async def test_create_pending_mpesa_transaction_enriches_early_callback_row_without_changing_state():
+    existing_callback_row = {
+        "checkout_request_id": "ws_CO_12345",
+        "state": "failed",
+        "result_desc": "Request cancelled",
+        "phone_number": None,
+        "merchant_request_id": None,
+    }
+    enriched_callback_row = {
+        **existing_callback_row,
+        "phone_number": "254700000000",
+        "merchant_request_id": "mr_12345",
+        "amount": 50000,
+        "account_reference": "PROP123",
+    }
+    client = MagicMock()
+    client.table.return_value.upsert.return_value.select.return_value.execute.return_value = (
+        SimpleNamespace(data=[])
+    )
+    client.table.return_value.update.return_value.eq.return_value.select.return_value.execute.return_value = (
+        SimpleNamespace(data=[enriched_callback_row])
+    )
+    with (
+        patch.object(db, "client", client),
+        patch.object(db, "_run_sync", new=AsyncMock(side_effect=execute_sync)),
+        patch.object(
+            db,
+            "get_mpesa_transaction",
+            new=AsyncMock(return_value=existing_callback_row),
+        ),
+    ):
+        result = await db.create_mpesa_transaction_if_absent(
+            "ws_CO_12345",
+            {
+                "phone_number": "254700000000",
+                "merchant_request_id": "mr_12345",
+                "amount": 50000,
+                "account_reference": "PROP123",
+                "state": "pending",
+            },
+        )
+
+    assert result == enriched_callback_row
+    update_payload = client.table.return_value.update.call_args.args[0]
+    assert update_payload == {
+        "phone_number": "254700000000",
+        "merchant_request_id": "mr_12345",
+        "amount": 50000,
+        "account_reference": "PROP123",
+    }
+    assert "state" not in update_payload
