@@ -212,7 +212,7 @@ Unknown customer fact fields are stored in the `customer_profiles.metadata` JSON
 | Tool | Purpose |
 |---|---|
 | `calculate_mortgage` | Native LangChain tool; uses Pydantic models and `Decimal` for deposit, loan principal, repayments, interest, acquisition costs, and affordability estimates |
-| `web_search` | Calls Tavily for current general or news information, with basic or advanced search and optional synthesized answers |
+| `web_search` | Native LangChain tool backed by Tavily's async SDK; validates search inputs and provider results with Pydantic and surfaces API failures |
 
 Mortgage calculations are intentionally restricted to explicit customer requests. The calculator uses KES, a default 20% deposit, a default 13.5% annual rate, and a default 20-year term; these are estimates, not lending approvals.
 
