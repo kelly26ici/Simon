@@ -629,7 +629,11 @@ class DatabaseClient:
 
     async def get_property_images(self, property_id: str) -> List[Dict[str, Any]]:
         """Ordered image rows for a property (featured first)."""
-        return await self._run_sync(self._sync_get_property_images_batch, [property_id]).get(property_id, [])  # type: ignore[arg-type]
+        images_by_property = await self._run_sync(
+            self._sync_get_property_images_batch,
+            [property_id],
+        )
+        return images_by_property.get(property_id, [])
 
     async def get_property_images_batch(self, property_ids: List[str]) -> Dict[str, List[Dict[str, Any]]]:
         """Ordered image rows for many properties. {property_id: [rows]}."""
