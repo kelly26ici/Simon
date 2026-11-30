@@ -107,7 +107,7 @@ def _explicit_stk_amount(user_text: str) -> int | None:
         rf"\b(?:how|what|why|when|where|whether|do you|does it|did you)\b"
         rf".{{0,80}}\b{action_words}\b"
         rf"|\b(?:can|could|would)\s+i\b.{{0,30}}\b{action_words}\b"
-        rf"|\b(?:(?:is|would) it possible|what happens if|what if|explain how)\b"
+        rf"|\b(?:is it possible|would it be possible|what happens if|what if|explain how)\b"
         rf".{{0,80}}\b{action_words}\b",
         normalized_text,
         re.IGNORECASE,
