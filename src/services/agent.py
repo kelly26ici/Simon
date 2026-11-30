@@ -148,9 +148,14 @@ def registry_tool_adapter(tool: Any) -> StructuredTool:
                     "error_type": "missing_trusted_identity",
                     "retry_useful": False,
                 })
+            from src.services.db import db
             from src.tools.mpesa.store import transaction_store
 
-            payment_record = await transaction_store.get(checkout_id)
+            payment_record = await db.get_mpesa_transaction(checkout_id)
+            if payment_record is None:
+                # Compatibility for an accepted STK request whose durable
+                # persistence explicitly degraded; this cache may be local-only.
+                payment_record = await transaction_store.get(checkout_id)
             recorded_phone = _normalise_phone(str((payment_record or {}).get("phone_number") or ""))
             if not payment_record or recorded_phone != _normalise_phone(str(trusted_phone)):
                 return json.dumps({
