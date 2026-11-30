@@ -1,7 +1,7 @@
 """Tests for viewing scheduling database methods in src/services/db.py."""
 
 from types import SimpleNamespace
-from unittest.mock import AsyncMock, MagicMock, patch
+from unittest.mock import AsyncMock, MagicMock, call, patch
 
 import pytest
 
@@ -151,14 +151,16 @@ async def test_cancel_viewing_updates_only_matching_customer_booking():
         result = await db.cancel_scheduled_viewing("viewing-123", "254700000000")
 
     assert result is True
-    query = client.table.return_value.update.return_value.eq.return_value.eq.return_value
-    query.assert_has_calls(
-        [
-            # Viewing ID and owner phone are both part of the write predicate.
-        ],
-        any_order=True,
+    client.table.assert_called_once_with("scheduled_viewings")
+    assert (
+        call.table("scheduled_viewings")
+        .update({"status": "cancelled"})
+        .eq("id", "viewing-123")
+        .eq("customer_phone", "254700000000")
+        .neq("status", "cancelled")
+        .select("id")
+        in client.mock_calls
     )
-    client.table.return_value.update.assert_called_once_with({"status": "cancelled"})
 
 
 @pytest.mark.asyncio
