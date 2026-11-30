@@ -14,8 +14,4 @@ NVIDIA_CASCADE_MODELS = [
     "nvidia/nemotron-3.5-lightning-30b-a3b",
 ]
 
-# Time in seconds before an active failover model automatically resets to
-# the primary NVIDIA model.
-MODEL_RESET_COOLDOWN_SECONDS = 3600
-
 GEMINI_MODEL = "gemini-2.5-flash"
