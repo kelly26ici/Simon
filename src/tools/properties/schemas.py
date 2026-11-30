@@ -11,6 +11,7 @@ gallery, and a price/size/bedroom search contract.
 
 from __future__ import annotations
 
+from decimal import Decimal
 from enum import Enum
 from typing import List, Optional
 
@@ -188,7 +189,7 @@ class CreatePropertySchema(BaseModel):
 	property_subtype: Optional[str] = Field(default=None, description="Subtype e.g. 'duplex', 'bungalow', 'maisonette'")
 	listing_type: ListingType = Field(..., description="Sale or rent")
 	price_period: PricePeriod = Field(default=PricePeriod.one_time, description="one_time (sale), per_month (rent), per_night (short-stay)")
-	price: float = Field(..., gt=0, description="Listing price in KES (must be positive)")
+	price: Decimal = Field(..., gt=0, description="Listing price in KES (must be positive)")
 	currency: str = Field(default="KES", description="Currency code")
 	bedrooms: Optional[int] = Field(default=None, ge=0, description="Number of bedrooms")
 	bathrooms: Optional[int] = Field(default=None, ge=0, description="Number of bathrooms")
