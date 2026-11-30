@@ -29,5 +29,31 @@ PositiveMoney = Annotated[Decimal, Field(gt=0, max_digits=18, decimal_places=2)]
 NonNegativeMoney = Annotated[Decimal, Field(ge=0, max_digits=18, decimal_places=2)]
 Percentage = Annotated[Decimal, Field(ge=0, le=100, max_digits=5, decimal_places=2)]
 NonEmptyString = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
+
 CurrencyCode = Currency
 EmailAddress = EmailStr
+AwareDateTime = AwareDatetime
+ValidatedHttpUrl = HttpUrl
+ExistingFilePath = FilePath
+ExistingDirectoryPath = DirectoryPath
+IPAddress = IPvAnyAddress
+IPNetwork = IPvAnyNetwork
+IPInterface = IPvAnyInterface
+
+__all__ = [
+    "E164PhoneNumber",
+    "Money",
+    "PositiveMoney",
+    "NonNegativeMoney",
+    "Percentage",
+    "NonEmptyString",
+    "CurrencyCode",
+    "EmailAddress",
+    "AwareDateTime",
+    "ValidatedHttpUrl",
+    "ExistingFilePath",
+    "ExistingDirectoryPath",
+    "IPAddress",
+    "IPNetwork",
+    "IPInterface",
+]
