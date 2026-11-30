@@ -1,120 +1,187 @@
 """
-Real Estate Financial & Mortgage Calculation Tools.
+Real estate mortgage calculations exposed as a native LangChain tool.
 """
 
 from __future__ import annotations
 
-from typing import Any
+from decimal import Decimal, ROUND_HALF_UP, localcontext
+from typing import Annotated, Any, Literal
 
 from langchain_core.tools import tool
 from loguru import logger
 from pydantic import BaseModel, Field
 
+from src.configs.types import Money, PositiveMoney
+
+
+DownPaymentPercentage = Annotated[
+    Decimal,
+    Field(ge=5, le=90, max_digits=5, decimal_places=2),
+]
+AnnualInterestRate = Annotated[
+    Decimal,
+    Field(ge=1, le=30, max_digits=5, decimal_places=2),
+]
+
+MONEY_QUANTUM = Decimal("0.01")
+HUNDRED = Decimal("100")
+MONTHS_PER_YEAR = 12
+MONTHLY_INCOME_SHARE = Decimal("0.33")
+
 
 class MortgageCalculatorSchema(BaseModel):
-    """Input for calculate_mortgage tool."""
+    """Validated input for calculate_mortgage."""
 
-    property_price: float = Field(
-        ...,
-        gt=0,
-        description="The total property purchase price in KES (e.g. 18500000 for 18.5M KES)",
+    property_price: PositiveMoney = Field(
+        description="Total property purchase price in KES.",
     )
-    down_payment_percentage: float = Field(
-        default=20.0,
-        ge=5.0,
-        le=90.0,
-        description="Down payment percentage (typical: 10% to 20%)",
+    down_payment_percentage: DownPaymentPercentage = Field(
+        default=Decimal("20.00"),
+        description="Down payment percentage (typical: 10% to 20%).",
     )
-    interest_rate_annual: float = Field(
-        default=13.5,
-        ge=1.0,
-        le=30.0,
-        description="Annual interest rate percentage (typical Kenyan commercial bank rate: 12% - 15%)",
+    interest_rate_annual: AnnualInterestRate = Field(
+        default=Decimal("13.50"),
+        description="Annual interest rate percentage (typical Kenyan commercial bank rate: 12% to 15%).",
     )
     loan_term_years: int = Field(
         default=20,
         ge=1,
         le=30,
-        description="Loan repayment period in years (typical: 15 to 25 years)",
+        description="Loan repayment period in years (typical: 15 to 25 years).",
     )
 
 
-def _calculate_mortgage(payload: MortgageCalculatorSchema) -> dict[str, Any]:
+class MortgageDownPayment(BaseModel):
+    percentage: DownPaymentPercentage
+    amount: Money
+
+
+class MortgageLoanDetails(BaseModel):
+    principal_loan_amount: Money
+    interest_rate_annual: AnnualInterestRate
+    term_years: int
+    term_months: int
+    estimated_monthly_payment: Money
+    total_interest: Money
+    total_repayment: Money
+
+
+class MortgageAcquisitionCosts(BaseModel):
+    stamp_duty_4pct: Money
+    legal_fees_approx: Money
+    valuation_fee_approx: Money
+    total_estimated_closing_costs: Money
+    total_upfront_cash_needed: Money
+
+
+class MortgageAffordability(BaseModel):
+    recommended_min_gross_monthly_income: Money
+    guideline: str
+
+
+class MortgageCalculationResult(BaseModel):
+    """Structured, decimal-safe result for a Kenyan property mortgage estimate."""
+
+    currency: Literal["KES"] = "KES"
+    property_price: Money
+    down_payment: MortgageDownPayment
+    loan_details: MortgageLoanDetails
+    repayment_summary: str
+    estimated_acquisition_costs: MortgageAcquisitionCosts
+    affordability: MortgageAffordability
+
+
+def _money(amount: Decimal) -> Decimal:
+    """Round a monetary amount to two decimal places using commercial rounding."""
+    return amount.quantize(MONEY_QUANTUM, rounding=ROUND_HALF_UP)
+
+
+def _calculate_mortgage(payload: MortgageCalculatorSchema) -> MortgageCalculationResult:
     """Calculate a mortgage breakdown from validated, typed input."""
-    price = payload.property_price
-    down_pct = payload.down_payment_percentage / 100.0
-    down_payment = round(price * down_pct, 2)
-    principal = price - down_payment
+    with localcontext() as context:
+        context.prec = 28
 
-    monthly_rate = (payload.interest_rate_annual / 100.0) / 12.0
-    num_months = payload.loan_term_years * 12
+        price = payload.property_price
+        down_payment = _money(
+            price * payload.down_payment_percentage / HUNDRED
+        )
+        principal = _money(price - down_payment)
 
-    if monthly_rate > 0:
-        monthly_payment = principal * (
-            monthly_rate * (1 + monthly_rate) ** num_months
-        ) / ((1 + monthly_rate) ** num_months - 1)
-    else:
-        monthly_payment = principal / num_months
+        monthly_rate = payload.interest_rate_annual / HUNDRED / MONTHS_PER_YEAR
+        term_months = payload.loan_term_years * MONTHS_PER_YEAR
+        growth_factor = (Decimal("1") + monthly_rate) ** term_months
+        monthly_payment = _money(
+            principal
+            * monthly_rate
+            * growth_factor
+            / (growth_factor - Decimal("1"))
+        )
 
-    monthly_payment = round(monthly_payment, 2)
-    total_repayment = round(monthly_payment * num_months, 2)
-    total_interest = round(total_repayment - principal, 2)
+        total_repayment = _money(monthly_payment * term_months)
+        total_interest = _money(total_repayment - principal)
 
-    # Kenyan statutory transaction costs
-    stamp_duty = round(price * 0.04, 2)  # 4% in municipalities/Nairobi
-    legal_fees = round(price * 0.015, 2)  # approx 1.5%
-    valuation_fee = round(price * 0.0025, 2)  # approx 0.25%
-    total_closing_costs = round(stamp_duty + legal_fees + valuation_fee, 2)
-
-    # Banks generally require monthly installment ≤ 33% of gross monthly income
-    min_recommended_income = round(monthly_payment / 0.33, 2)
+        # These are estimates; the 4% stamp-duty rate applies to municipalities.
+        stamp_duty = _money(price * Decimal("0.04"))
+        legal_fees = _money(price * Decimal("0.015"))
+        valuation_fee = _money(price * Decimal("0.0025"))
+        total_closing_costs = _money(
+            stamp_duty + legal_fees + valuation_fee
+        )
+        upfront_cash_needed = _money(down_payment + total_closing_costs)
+        minimum_monthly_income = _money(
+            monthly_payment / MONTHLY_INCOME_SHARE
+        )
 
     logger.success(
-        "Mortgage calculated successfully | price=KES {:,.2f} monthly=KES {:,.2f} deposit=KES {:,.2f}",
+        "Mortgage calculated | price=KES {:,.2f} monthly=KES {:,.2f} deposit=KES {:,.2f}",
         price,
         monthly_payment,
         down_payment,
     )
 
-    return {
-        "currency": "KES",
-        "property_price": price,
-        "down_payment": {
-            "percentage": payload.down_payment_percentage,
-            "amount": down_payment,
-        },
-        "loan_details": {
-            "principal_loan_amount": principal,
-            "interest_rate_annual": payload.interest_rate_annual,
-            "term_years": payload.loan_term_years,
-            "term_months": num_months,
-            "estimated_monthly_payment": monthly_payment,
-            "total_interest": total_interest,
-            "total_repayment": total_repayment,
-        },
-        "repayment_summary": (
-            f"{payload.loan_term_years} years at {payload.interest_rate_annual}% p.a.: "
-            f"KES {monthly_payment:,.2f} per month (Total repayment: KES {total_repayment:,.2f})"
+    return MortgageCalculationResult(
+        property_price=price,
+        down_payment=MortgageDownPayment(
+            percentage=payload.down_payment_percentage,
+            amount=down_payment,
         ),
-        "estimated_acquisition_costs": {
-            "stamp_duty_4pct": stamp_duty,
-            "legal_fees_approx": legal_fees,
-            "valuation_fee_approx": valuation_fee,
-            "total_estimated_closing_costs": total_closing_costs,
-            "total_upfront_cash_needed": round(down_payment + total_closing_costs, 2),
-        },
-        "affordability": {
-            "recommended_min_gross_monthly_income": min_recommended_income,
-            "guideline": "Banks typically require monthly mortgage installments to not exceed 33% of gross monthly income.",
-        },
-    }
+        loan_details=MortgageLoanDetails(
+            principal_loan_amount=principal,
+            interest_rate_annual=payload.interest_rate_annual,
+            term_years=payload.loan_term_years,
+            term_months=term_months,
+            estimated_monthly_payment=monthly_payment,
+            total_interest=total_interest,
+            total_repayment=total_repayment,
+        ),
+        repayment_summary=(
+            f"{payload.loan_term_years} years at "
+            f"{payload.interest_rate_annual}% p.a.: "
+            f"KES {monthly_payment:,.2f} per month "
+            f"(Total repayment: KES {total_repayment:,.2f})"
+        ),
+        estimated_acquisition_costs=MortgageAcquisitionCosts(
+            stamp_duty_4pct=stamp_duty,
+            legal_fees_approx=legal_fees,
+            valuation_fee_approx=valuation_fee,
+            total_estimated_closing_costs=total_closing_costs,
+            total_upfront_cash_needed=upfront_cash_needed,
+        ),
+        affordability=MortgageAffordability(
+            recommended_min_gross_monthly_income=minimum_monthly_income,
+            guideline=(
+                "Banks typically require monthly mortgage installments "
+                "to not exceed 33% of gross monthly income."
+            ),
+        ),
+    )
 
 
 @tool(args_schema=MortgageCalculatorSchema)
 async def calculate_mortgage(
-    property_price: float,
-    down_payment_percentage: float = 20.0,
-    interest_rate_annual: float = 13.5,
+    property_price: Decimal,
+    down_payment_percentage: Decimal = Decimal("20.00"),
+    interest_rate_annual: Decimal = Decimal("13.50"),
     loan_term_years: int = 20,
 ) -> dict[str, Any]:
     """
@@ -123,16 +190,12 @@ async def calculate_mortgage(
 
     Use this tool ONLY when:
     - The customer explicitly asks for a mortgage breakdown, loan repayment calculation,
-      or specific financing estimate (e.g. "What are the monthly loan repayments?", "Calculate mortgage with 10% down").
-    - Do NOT call this tool proactively or offer unsolicited mortgage advice during casual property discovery.
+      or a specific financing estimate.
+    - Do NOT call this tool proactively during casual property discovery.
 
-    Returns:
-    - Monthly mortgage payment (KES)
-    - Total down payment amount (KES)
-    - Total loan principal (KES)
-    - Total interest paid over loan life (KES)
-    - Estimated Kenyan statutory acquisition costs (4% Stamp Duty, ~1.5% Legal fees, ~0.25% Valuation)
-    - Recommended minimum monthly household income
+    Returns the down payment, loan principal, estimated monthly payment, total interest,
+    estimated acquisition costs, and recommended minimum gross monthly income.
+    Monetary amounts are serialized as decimal strings to avoid binary-float precision loss.
     """
     payload = MortgageCalculatorSchema(
         property_price=property_price,
@@ -140,4 +203,5 @@ async def calculate_mortgage(
         interest_rate_annual=interest_rate_annual,
         loan_term_years=loan_term_years,
     )
-    return _calculate_mortgage(payload)
+    result = _calculate_mortgage(payload)
+    return result.model_dump(mode="json")
