@@ -14,6 +14,7 @@ from src.services.agent import (
     get_agent,
 )
 from src.services.llm import _build_openai_messages, _clean_output_text, resolve_llm_config
+from src.messages.chats.text_handler import _explicit_stk_amount
 
 
 def test_nvidia_fallback_order_is_stable():
@@ -134,3 +135,14 @@ def test_obsolete_poolside_setting_falls_through_to_nvidia():
     assert base_url == "https://integrate.api.nvidia.com/v1"
     assert api_key == "nvapi-test"
     assert model == DEFAULT_NVIDIA_MODEL
+
+
+def test_explicit_stk_request_extracts_exact_amount():
+    assert _explicit_stk_amount("Please send an STK push for KES 5,000") == 5000
+    assert _explicit_stk_amount("Initiate a payment prompt for KSH 125") == 125
+
+
+def test_stk_request_requires_action_and_one_whole_amount():
+    assert _explicit_stk_amount("Check my STK push for KES 100") is None
+    assert _explicit_stk_amount("Send an STK push for KES 100 and KES 200") is None
+    assert _explicit_stk_amount("Send an STK push for KES 100.50") is None
