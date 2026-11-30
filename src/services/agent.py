@@ -180,6 +180,7 @@ def _registered_tools() -> list[BaseTool]:
     import src.tools  # noqa: F401
     from src.tools.finance import calculate_mortgage
     from src.tools.support import get_support_contact
+    from src.tools.tavily import web_search
 
     registry_tools = [
         registry_tool_adapter(tool) for tool in registry.get_registered_tools()
@@ -187,6 +188,7 @@ def _registered_tools() -> list[BaseTool]:
     native_tools: list[BaseTool] = [
         calculate_mortgage,
         get_support_contact,
+        web_search,
     ]
     tools = [*registry_tools, *native_tools]
     logger.info(
