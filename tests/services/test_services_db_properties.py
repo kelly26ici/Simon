@@ -249,3 +249,20 @@ async def test_upsert_agent_without_client_raises():
     with patch.object(db, "client", None):
         with pytest.raises(RuntimeError, match="Supabase client is not configured"):
             await db.upsert_agent({"first_name": "Amina"})
+
+
+
+@pytest.mark.asyncio
+async def test_upsert_agent_raises_when_supabase_returns_no_row():
+    client = MagicMock()
+    client.table.return_value.insert.return_value.execute.return_value.data = []
+
+    async def run_sync(callback, *args):
+        return callback(*args)
+
+    with (
+        patch.object(db, "client", client),
+        patch.object(db, "_run_sync", new=AsyncMock(side_effect=run_sync)),
+    ):
+        with pytest.raises(RuntimeError, match="agent upsert returned no row"):
+            await db.upsert_agent({"first_name": "Amina"})
