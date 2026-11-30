@@ -24,19 +24,24 @@ class DatabaseClient:
     _CUSTOMER_PROFILE_COLUMNS = {"preferred_name", "budget_range", "preferred_area"}
 
     async def get_customer_profile(self, whatsapp_id: str) -> Optional[Dict[str, Any]]:
-        """Fetch customer profile by WhatsApp number."""
+        """Fetch a customer profile; return None only when no row exists."""
         if not self.client:
-            return None
+            raise RuntimeError("Supabase client is not configured; cannot fetch a customer profile.")
 
         def _get():
-            response = self.client.table("customer_profiles").select("*").eq("whatsapp_id", whatsapp_id).execute()
+            response = (
+                self.client.table("customer_profiles")
+                .select("*")
+                .eq("whatsapp_id", whatsapp_id)
+                .execute()
+            )
             return response.data[0] if response.data else None
 
         try:
             return await self._run_sync(_get)
-        except Exception as exc:
-            logger.warning("Error fetching customer profile for {}: {}", whatsapp_id, exc)
-            return None
+        except Exception:
+            logger.exception("Failed to fetch customer profile.")
+            raise
 
     async def upsert_customer_profile(self, whatsapp_id: str, data: Dict[str, Any]) -> Optional[Dict[str, Any]]:
         """Upsert customer profile facts. Real columns are placed top-level,
@@ -111,31 +116,39 @@ class DatabaseClient:
         return True
 
     async def get_conversation_summary(self, whatsapp_id: str) -> Optional[str]:
-        """Retrieve latest conversation summary for a customer."""
-        # 1. Try dedicated conversation_summaries table
-        if self.client:
-            def _get():
-                try:
-                    res = self.client.table("conversation_summaries").select("summary").eq("whatsapp_id", whatsapp_id).execute()
-                    if res.data:
-                        return res.data[0].get("summary")
-                except Exception as exc:
-                    logger.debug("conversation_summaries table select failed: {}", exc)
-                return None
+        """Retrieve a summary from the dedicated table or the profile metadata backup."""
+        if not self.client:
+            raise RuntimeError("Supabase client is not configured; cannot fetch a conversation summary.")
 
-            try:
-                summary = await self._run_sync(_get)
-                if summary:
-                    return summary
-            except Exception as exc:
-                logger.debug("Error fetching from conversation_summaries: {}", exc)
+        def _get():
+            response = (
+                self.client.table("conversation_summaries")
+                .select("summary")
+                .eq("whatsapp_id", whatsapp_id)
+                .execute()
+            )
+            return response.data[0].get("summary") if response.data else None
 
-        # 2. Fallback to customer_profiles table metadata
+        dedicated_table_error: Exception | None = None
+        try:
+            summary = await self._run_sync(_get)
+            if summary:
+                return summary
+        except Exception as exc:
+            dedicated_table_error = exc
+            logger.exception("Dedicated conversation summary lookup failed.")
+
+        # Use the intentionally maintained profile metadata copy when it exists.
         profile = await self.get_customer_profile(whatsapp_id)
         if profile:
             metadata = profile.get("metadata") or {}
-            if "conversation_summary" in metadata:
+            if metadata.get("conversation_summary"):
                 return metadata["conversation_summary"]
+
+        if dedicated_table_error is not None:
+            raise RuntimeError(
+                "Conversation summary lookup failed and no profile metadata backup was available."
+            ) from dedicated_table_error
 
         return None
 
@@ -201,38 +214,35 @@ class DatabaseClient:
         limit: int = 50,
         offset: int = 0,
     ) -> List[Dict[str, Any]]:
-        """Fetch persistent message history for a customer, newest-first.
-        Returns rows ordered by created_at DESC with pagination support.
-        Each row: {id, whatsapp_id, role, content, wamid, source, metadata, created_at}.
-        """
+        """Fetch persistent message history; empty rows mean no messages, not a query failure."""
         if not self.client:
-            return []
-
-        # Keep callers from accidentally issuing an invalid or unbounded range.
-        limit = max(1, min(limit, 100))
-        offset = max(0, offset)
+            raise RuntimeError("Supabase client is not configured; cannot fetch conversation history.")
+        if not 1 <= limit <= 100:
+            raise ValueError("limit must be between 1 and 100.")
+        if offset < 0:
+            raise ValueError("offset must not be negative.")
 
         def _get():
-            try:
-                res = (
-                    self.client.table("conversation_messages")
-                    .select("id, whatsapp_id, role, content, wamid, source, metadata, created_at")
-                    .eq("whatsapp_id", whatsapp_id)
-                    .order("created_at", desc=True)
-                    .order("id", desc=True)
-                    .range(offset, offset + limit - 1)
-                    .execute()
-                )
-                return res.data or []
-            except Exception as exc:
-                logger.debug("conversation_messages select failed: {}", exc)
-                return []
+            response = (
+                self.client.table("conversation_messages")
+                .select("id, whatsapp_id, role, content, wamid, source, metadata, created_at")
+                .eq("whatsapp_id", whatsapp_id)
+                .order("created_at", desc=True)
+                .order("id", desc=True)
+                .range(offset, offset + limit - 1)
+                .execute()
+            )
+            return response.data or []
 
         try:
             return await self._run_sync(_get)
-        except Exception as exc:
-            logger.debug("Error fetching conversation messages: {}", exc)
-            return []
+        except Exception:
+            logger.exception(
+                "Failed to fetch conversation history | limit={} offset={}",
+                limit,
+                offset,
+            )
+            raise
 
     # ═══════════════════════════════════════════════════════════════════════════
     # Bot / Owner System Settings
@@ -908,24 +918,27 @@ class DatabaseClient:
         customer_phone: str,
         status: Optional[str] = None,
     ) -> List[Dict[str, Any]]:
-        """Get scheduled viewings for a customer phone number."""
+        """Fetch scheduled viewings; an empty list means no matching bookings."""
         if not self.client:
-            return []
+            raise RuntimeError("Supabase client is not configured; cannot fetch customer viewings.")
 
         def _get():
-            try:
-                query = self.client.table("scheduled_viewings").select(
-                    "id, property_id, customer_name, viewing_date, duration_minutes, status, notes, created_at"
-                ).eq("customer_phone", customer_phone)
-                if status:
-                    query = query.eq("status", status)
-                resp = query.order("viewing_date", desc=False).execute()
-                return resp.data or []
-            except Exception as e:
-                logger.debug("Could not fetch viewings: {}", e)
-                return []
+            query = self.client.table("scheduled_viewings").select(
+                "id, property_id, customer_name, viewing_date, duration_minutes, status, notes, created_at"
+            ).eq("customer_phone", customer_phone)
+            if status:
+                query = query.eq("status", status)
+            response = query.order("viewing_date", desc=False).execute()
+            return response.data or []
 
-        return await self._run_sync(_get)
+        try:
+            return await self._run_sync(_get)
+        except Exception:
+            logger.exception(
+                "Failed to fetch customer viewings | status={}",
+                status,
+            )
+            raise
 
     async def cancel_scheduled_viewing(self, viewing_id: str, customer_phone: str) -> bool:
         """Cancel a viewing appointment."""
@@ -974,9 +987,9 @@ class DatabaseClient:
             return None
 
     async def check_payment_history(self, phone_number: str) -> bool:
-        """Returns True if this phone number has any successful past transactions."""
+        """Return whether a customer has a successful payment; query failures raise."""
         if not self.client:
-            return False
+            raise RuntimeError("Supabase client is not configured; cannot check payment history.")
 
         def _check():
             response = (
@@ -987,13 +1000,13 @@ class DatabaseClient:
                 .limit(1)
                 .execute()
             )
-            return len(response.data) > 0
+            return bool(response.data)
 
         try:
             return await self._run_sync(_check)
-        except Exception as exc:
-            logger.warning("Error checking payment history for {}: {}", phone_number, exc)
-            return False
+        except Exception:
+            logger.exception("Failed to check payment history.")
+            raise
 
 
 db = DatabaseClient()
