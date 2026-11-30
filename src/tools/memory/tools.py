@@ -98,8 +98,13 @@ async def notify_owner(payload: NotifyOwnerSchema) -> dict:
     """
     from src.services.telegram import send_telegram_message
 
-    # Fetch the latest summary to enrich the notification
-    summary = await db.get_conversation_summary(payload.phone_number) or ""
+    # Summary is optional enrichment. A read failure must not suppress the
+    # requested owner notification.
+    try:
+        summary = await db.get_conversation_summary(payload.phone_number) or ""
+    except Exception:
+        logger.exception("Owner notification summary enrichment failed.")
+        summary = ""
 
     lines = [
         "🏠 *New Lead / Customer Update*",
