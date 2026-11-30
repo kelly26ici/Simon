@@ -1,9 +1,9 @@
 """
 Agent-facing property tools for the LangChain agent.
 
-Structured property search, semantic property search, and property details are native
-LangChain tools with Pydantic-validated inputs, database records, and structured output.
-Comparison and listing-write functions still use the transitional ToolRegistry adapter.
+Structured property search, semantic property search, property details, and property
+comparison are native LangChain tools with Pydantic-validated inputs, database records,
+and structured output. Listing-write functions still use the transitional ToolRegistry adapter.
 
 Data-model notes (Property254-compatible, see SQl/schema.sql):
     * Listing agent lives in the normalized `agents` table, referenced by
