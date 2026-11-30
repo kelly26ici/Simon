@@ -22,6 +22,7 @@ from src.tools.embeddings import get_embeddings
 from src.messages.chats.conversation import get_history, append_message
 from src.messages.chats.text_handler import _build_customer_context_string
 from src.services.llm import ask_llm, MODEL_NAME, _active_provider
+from src.services.agent import is_staff_phone
 from src.data.seed_properties import PROPERTIES_SEED_DATA
 
 
@@ -162,6 +163,7 @@ async def cmd_chat(phone: str = "254706716616"):
                 customer_context=context,
                 customer_phone=phone,
                 channel="cli",
+                actor_role="staff" if is_staff_phone(phone) else "customer",
             )
             output_text = getattr(response, "output_text", "") or "I am having trouble answering right now."
             await append_message(phone, "assistant", output_text)
