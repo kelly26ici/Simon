@@ -28,7 +28,7 @@ CustomerFactField = Annotated[
 class SaveCustomerFactSchema(BaseModel):
     """Validated persistence input for a customer fact."""
 
-    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True, strict=True)
 
     phone_number: str = Field(min_length=9, max_length=15)
     field: CustomerFactField
