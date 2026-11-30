@@ -60,12 +60,13 @@ async def test_customer_asks_for_kilimani_rentals():
 @pytest.mark.asyncio
 async def test_customer_calculates_mortgage_and_affordability():
     """Customer asks: 'What are the monthly repayments for a 12M bungalow with 10% down?'"""
-    mortgage = await calculate_mortgage(MortgageCalculatorSchema(
+    payload = MortgageCalculatorSchema(
         property_price=12_000_000.0,
         down_payment_percentage=10.0,
         interest_rate_annual=13.0,
         loan_term_years=15,
-    ))
+    )
+    mortgage = await calculate_mortgage.ainvoke(payload.model_dump())
     assert mortgage["currency"] == "KES"
     assert mortgage["down_payment"]["amount"] == 1_200_000.0
     assert mortgage["loan_details"]["principal_loan_amount"] == 10_800_000.0
