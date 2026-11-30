@@ -235,7 +235,7 @@ async def index_all_properties(concurrency: int = 6) -> int:
             await qdrant_client.upsert(
                 collection_name=PROPERTIES_COLLECTION,
                 points=points,
-                wait=False,
+                wait=True,
             )
             logger.info(
                 "Indexed batch {}/{} ({} properties).",
