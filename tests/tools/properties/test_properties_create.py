@@ -42,16 +42,17 @@ async def test_create_property_success_reports_verified_indexing():
         patch(
             "src.tools.properties.tools.db.upsert_property",
             new=AsyncMock(return_value=fake_property),
-        ),
+        ) as upsert_property,
         patch(
             "src.tools.properties.tools.index_property",
             new=AsyncMock(return_value=True),
         ) as index_property,
     ):
-        result = await create_property(property_payload())
+        result = await create_property(property_payload(price="15000000.10"))
 
     assert result["status"] == "success"
     assert result["property_id"] == "new-prop-uuid"
+    assert upsert_property.await_args.args[0]["price"] == "15000000.10"
     assert result["index_status"] == "indexed"
     assert result["images_attached"] is None
     assert result["warnings"] == []
