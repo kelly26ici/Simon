@@ -199,7 +199,7 @@ async def cancel_property_viewing(payload: CancelViewingSchema) -> Dict[str, Any
     """Cancel a scheduled viewing appointment."""
     success = await db.cancel_scheduled_viewing(payload.viewing_id, payload.customer_phone)
     if success:
-        logger.success("Viewing {} successfully cancelled for customer {}", payload.viewing_id, payload.customer_phone)
+        logger.success("Viewing {} successfully cancelled", payload.viewing_id)
         return {"status": "success", "message": "Viewing has been cancelled."}
     logger.warning("Failed to cancel viewing {}: not found or phone mismatch", payload.viewing_id)
     return {"status": "error", "message": "Could not cancel viewing. Please check the viewing ID."}
