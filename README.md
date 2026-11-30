@@ -84,7 +84,8 @@ GET /webhook                    POST /webhook
 | Interactive handling | [`src/messages/interactions/interactive_handler.py`](src/messages/interactions/interactive_handler.py) | Converts button, list, and flow replies into text conversations |
 | WhatsApp sender | [`src/messages/sender.py`](src/messages/sender.py) | Sends text, typing indicators, CTAs, and quick replies through Meta's Graph API |
 | Formatter | [`src/messages/formatter.py`](src/messages/formatter.py) | Converts model output to readable WhatsApp-safe text and splits long messages |
-| LLM service | [`src/services/llm.py`](src/services/llm.py) | Converts application history, invokes the LangChain agent, and returns the legacy output shape |\n| Agent | [`src/services/agent.py`](src/services/agent.py) | Builds `create_agent`, NVIDIA fallback middleware, runtime context, and adapters for the existing tools |
+| LLM service | [`src/services/llm.py`](src/services/llm.py) | Converts application history, invokes the LangChain agent, and returns the legacy output shape |
+| Agent | [`src/services/agent.py`](src/services/agent.py) | Builds `create_agent`, NVIDIA fallback middleware, runtime context, and adapters for the existing tools |
 | Tool registry | [`src/tools/registry.py`](src/tools/registry.py) | Declares, validates, executes, serializes, and sanitizes existing business tools |
 | Database service | [`src/services/db.py`](src/services/db.py) | Wraps Supabase operations for profiles, properties, messages, bookings, and payments |
 | Redis service | [`src/core/redis.py`](src/core/redis.py) | Namespaced Redis store with circuit breaker and in-memory fallback |
