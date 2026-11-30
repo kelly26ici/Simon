@@ -93,8 +93,7 @@ async def schedule_property_viewing(payload: ScheduleViewingSchema) -> Dict[str,
     summary including assigned agent details and meeting location.
     """
     logger.info(
-        "Scheduling viewing for phone {} on property {}",
-        payload.customer_phone,
+        "Scheduling viewing | property_id={}",
         payload.property_id,
     )
 
@@ -158,7 +157,6 @@ async def schedule_property_viewing(payload: ScheduleViewingSchema) -> Dict[str,
         "location": location,
         "viewing_time": payload.preferred_date_time,
         "duration_minutes": payload.duration_minutes,
-        "customer_phone": payload.customer_phone,
         "customer_name": payload.customer_name,
         "assigned_agent": {
             "name": name,
