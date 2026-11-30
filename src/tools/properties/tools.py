@@ -964,6 +964,8 @@ async def create_property(payload: CreatePropertySchema) -> Dict[str, Any]:
 		prop_data,
 		on_conflict="title,location,price,listing_type,property_type,price_period",
 	)
+	if result is None:
+		raise RuntimeError("Supabase did not return the property row after saving it.")
 	prop_id = str(result["id"])
 
 	warnings: list[str] = []
