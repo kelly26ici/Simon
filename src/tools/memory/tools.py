@@ -3,6 +3,7 @@ from loguru import logger
 from src.tools.registry import registry
 from src.tools.memory.schemas import (
     SaveCustomerFactSchema,
+    SaveCustomerFactInput,
     UpdateConversationSummarySchema,
     NotifyOwnerSchema,
     SearchPastConversationsInput,
@@ -15,18 +16,30 @@ from src.tools.runtime_context import (
 )
 
 
-@registry.register("save_customer_fact", SaveCustomerFactSchema)
-async def save_customer_fact(payload: SaveCustomerFactSchema) -> dict:
-    """Save a structured fact about the customer (name, budget, target area, family size, etc.).
-
-    Call this tool whenever the customer reveals personal preferences, constraints, or details
-    that will help you serve them better — e.g. name, budget range, preferred area or city,
-    number of bedrooms needed, move-in date, lifestyle preferences.
-    """
+async def _save_customer_fact(phone_number: str, payload: SaveCustomerFactSchema) -> dict:
+    """Persist a validated customer fact for a trusted customer identity."""
     field_name, field_val = payload.get_field_and_value()
-    await db.upsert_customer_profile(payload.phone_number, {field_name: field_val})
+    await db.upsert_customer_profile(phone_number, {field_name: field_val})
     logger.success("Customer fact saved | field='{}'", field_name)
     return {"status": "success", "message": f"Saved {field_name}."}
+
+
+@tool(args_schema=SaveCustomerFactInput)
+async def save_customer_fact(runtime: ToolRuntime, **kwargs) -> dict:
+    """Save a structured fact about the active customer, such as their name, budget, target area, bedroom needs, or move-in date.
+
+    Call this whenever the customer reveals a preference, constraint, or detail that will help with future property recommendations. Customer identity is resolved from the verified active channel, not from tool arguments.
+    """
+    phone_number = get_trusted_customer_phone(runtime.context)
+    if phone_number is None:
+        return missing_customer_identity_result()
+
+    visible_input = SaveCustomerFactInput.model_validate(kwargs)
+    payload = SaveCustomerFactSchema(
+        phone_number=phone_number,
+        **visible_input.model_dump(exclude_unset=True),
+    )
+    return await _save_customer_fact(phone_number, payload)
 
 
 async def _get_customer_preferences(phone_number: str) -> dict:
