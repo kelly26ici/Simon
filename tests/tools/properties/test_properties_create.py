@@ -53,7 +53,7 @@ async def test_create_property_success_reports_verified_indexing():
     assert result["status"] == "success"
     assert result["property_id"] == "new-prop-uuid"
     assert result["index_status"] == "indexed"
-    assert result["images_attached"] is False
+    assert result["images_attached"] is None
     assert result["warnings"] == []
     assert "is searchable" in result["message"]
     index_property.assert_awaited_once_with("new-prop-uuid")
