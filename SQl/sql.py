@@ -70,12 +70,11 @@ async def seed_all():
             if key and key in agent_cache:
                 agent_id = agent_cache[key]
             else:
-                arow = await db.upsert_agent(agent)
-                agent_id = str(arow["id"]) if arow else None
+                agent_row = await db.upsert_agent(agent)
+                agent_id = str(agent_row["id"])
                 if key:
                     agent_cache[key] = agent_id
-            if agent_id:
-                row["agent_id"] = agent_id
+            row["agent_id"] = agent_id
         entries.append((row, images))
 
     property_rows = [e[0] for e in entries]
@@ -99,8 +98,12 @@ async def seed_all():
             continue
         match = by_fingerprint.get(_fingerprint(row))
         if match and match.get("id"):
-            await db.add_property_images(str(match["id"]), images)
-            attached += len(images)
+            attached_images = await db.add_property_images(str(match["id"]), images)
+            if len(attached_images) != len(images):
+                raise RuntimeError(
+                    f"Expected {len(images)} property images to be saved, got {len(attached_images)}."
+                )
+            attached += len(attached_images)
     logger.success(f"Attached {attached} property image records.")
 
     # 5. Seed developer / test profile
