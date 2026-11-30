@@ -35,7 +35,6 @@ from src.configs.settings import (
 from src.configs.constants import (
     GROQ_MODEL,
     OPENROUTER_MODEL,
-    NVIDIA_MODEL,
     DEFAULT_NVIDIA_MODEL,
     NVIDIA_CASCADE_MODELS,
     MODEL_RESET_COOLDOWN_SECONDS,
@@ -196,7 +195,7 @@ def resolve_llm_config() -> Tuple[str, str, str, str]:
     WhatsApp audio transcription.
     """
     if LLM_BASE_URL and LLM_API_KEY:
-        return "custom", LLM_BASE_URL, LLM_API_KEY, LLM_MODEL or DEFAULT_NVIDIA_MODEL
+        return "custom", LLM_BASE_URL, LLM_API_KEY, LLM_MODEL or "gpt-4o-mini"
 
     provider = (LLM_PROVIDER or "").lower().strip()
     if provider == "nvidia" and NVIDIA_API_KEY:
@@ -350,7 +349,7 @@ def _format_tools(tools: list[dict]) -> list[dict]:
 
 
 def _clean_output_text(raw_text: str | None, msg: Any = None) -> str:
-    """Extracts and sanitizes assistant text, stripping <think> tags and pulling reasoning if needed."""
+    """Extracts user-facing assistant text and strips any visible <think> blocks."""
     text = raw_text or ""
     if text:
         # Strip <think>...</think> chain-of-thought blocks so user receives clean answer
