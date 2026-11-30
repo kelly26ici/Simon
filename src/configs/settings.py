@@ -24,6 +24,7 @@ class SimonSettings(BaseSettings):
         case_sensitive=True,
         populate_by_name=True,
         validate_default=True,
+        loc_by_alias=False,
     )
 
     groq_api_key: SecretStr | None = Field(default=None, validation_alias="GROQ_API_KEY")
