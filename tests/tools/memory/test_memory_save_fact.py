@@ -4,7 +4,9 @@ import pytest
 from unittest.mock import AsyncMock, patch
 
 from src.tools.memory.tools import _save_customer_fact, save_customer_fact
-from src.tools.memory.schemas import SaveCustomerFactSchema
+from pydantic import ValidationError
+
+from src.tools.memory.schemas import SaveCustomerFactInput, SaveCustomerFactSchema
 from src.tools.runtime_context import EmptyToolInput
 
 
@@ -48,6 +50,14 @@ def test_save_customer_fact_schema_does_not_expose_customer_identity():
 
 def test_save_customer_fact_is_a_native_langchain_tool():
     assert save_customer_fact.name == "save_customer_fact"
-    assert set(save_customer_fact.args_schema.model_fields) == {
-        "field", "value", "fact_key", "fact_value"
-    }
+    assert set(save_customer_fact.args_schema.model_fields) == {"field", "value"}
+
+
+def test_save_customer_fact_requires_a_nonempty_snake_case_field_and_value():
+    assert SaveCustomerFactInput(field="preferred_area", value="Westlands").field == "preferred_area"
+
+    with pytest.raises(ValidationError):
+        SaveCustomerFactInput(field="Preferred Area", value="Westlands")
+
+    with pytest.raises(ValidationError):
+        SaveCustomerFactInput(field="preferred_area", value="   ")
