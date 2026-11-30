@@ -769,7 +769,12 @@ class DatabaseClient:
             logger.exception("Failed to fetch listing agent | agent_id={}", agent_id)
             raise
 
-    async def get_agents_by_ids(self, agent_ids: List[str]) -> Dict[str, Optional[Dict[str, Any]]]:
+    async def get_agents_by_ids(self, agent_ids: List[str]) -> Dict[str, Dict[str, Any]]:
+        """Fetch matching agent records; empty input or missing rows returns an empty mapping."""
+        if not agent_ids:
+            return {}
+        if not self.client:
+            raise RuntimeError("Supabase client is not configured; cannot fetch agents by ID.")
         return await self._run_sync(self._sync_get_agents_by_ids, agent_ids)  # type: ignore[arg-type]
 
     async def upsert_agent(self, agent_data: Dict[str, Any]) -> Dict[str, Any]:
