@@ -2,7 +2,7 @@
 
 import pytest
 from decimal import Decimal
-from src.tools.finance import calculate_mortgage, MortgageCalculatorSchema
+from src.tools.finance import _money, calculate_mortgage, MortgageCalculatorSchema
 
 
 @pytest.mark.asyncio
@@ -20,3 +20,7 @@ async def test_calculate_mortgage_standard():
     assert Decimal(result["loan_details"]["estimated_monthly_payment"]) > Decimal("0")
     assert "estimated_acquisition_costs" in result
     assert Decimal(result["estimated_acquisition_costs"]["stamp_duty_4pct"]) == Decimal("400000.00")
+
+
+def test_mortgage_money_uses_half_up_rounding():
+    assert _money(Decimal("1.005")) == Decimal("1.01")
