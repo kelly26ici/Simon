@@ -177,7 +177,7 @@ All tools are imported for side-effect registration in [`src/tools/__init__.py`]
 
 | Tool | Purpose |
 |---|---|
-| `search_properties` | Structured Supabase search with price, location, city, property type, listing type, bedrooms, bathrooms, size, amenities, furnishing, pet-friendliness, gated-community, sorting, and pagination filters |
+| `search_properties` | Native LangChain tool with Pydantic input and result validation, decimal-safe listing prices, range validation, and structured Supabase filters; database failures are surfaced instead of reported as empty results |
 | `semantic_search_properties` | Natural-language search using Cloudflare embeddings and Qdrant, with optional structured filters |
 | `get_property_details` | Native LangChain read-only tool returning validated property details, decimal-safe prices, and an explicit listing-agent status |
 | `compare_properties` | Compares two to four property IDs and calculates value, price per square meter, size, family fit, common amenities, unique amenities, and missing IDs |
