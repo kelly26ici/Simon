@@ -19,9 +19,12 @@ Data-model notes (Property254-compatible, see SQl/schema.sql):
 
 from __future__ import annotations
 
-from typing import Any, Dict, List
+from decimal import Decimal
+from typing import Any, Dict, List, Literal
 
+from langchain_core.tools import tool
 from loguru import logger
+from pydantic import BaseModel, ConfigDict, Field
 
 from src.tools.registry import registry
 from src.tools.properties.schemas import (
@@ -283,91 +286,249 @@ async def semantic_search_properties(payload: SemanticSearchSchema) -> Dict[str,
 # Tool 3: Get Property Details
 # ═══════════════════════════════════════════════════════════════════════════════
 
-@registry.register("get_property_details", GetPropertyDetailsSchema)
-async def get_property_details(payload: GetPropertyDetailsSchema) -> Dict[str, Any]:
-	"""
-	Retrieve complete information about a specific property by its UUID.
+class PropertyImageRecord(BaseModel):
+	"""Validated property image record returned by the database."""
+	model_config = ConfigDict(extra="ignore")
+	url: str | None = None
 
-	Returns:
-	- Full title, detailed description, and listing purpose (sale / rent).
-	- Price, currency, price period, and price-per-sqm.
-	- Physical attributes: bedrooms, bathrooms, square meters, lot size,
-	  plot dimensions, year built, and floor details.
-	- Neighborhood / address / town / city / county / country location.
-	- Complete amenities feature tags and furnished status.
-	- Full ordered image gallery (URLs, featured flag).
-	- Listing agent profile (name, phone, email, agency) joined from the
-	  normalized ``agents`` table, with clickable WhatsApp contact links.
 
-	Use this when a customer asks for more info or photos about a specific property
-	discovered in search results.
-	"""
+class ListingAgentRecord(BaseModel):
+	"""Validated listing-agent fields returned with a property."""
+	model_config = ConfigDict(extra="ignore")
+	first_name: str | None = None
+	last_name: str | None = None
+	phone: str | None = None
+	email: str | None = None
+	agency_name: str | None = None
+
+
+class PropertyDetailsRecord(BaseModel):
+	"""Validated database record needed to construct public property details."""
+	model_config = ConfigDict(extra="ignore")
+	id: str
+	title: str
+	description: str | None = None
+	property_type: str | None = None
+	property_subtype: str | None = None
+	listing_type: str | None = None
+	price_period: str | None = None
+	price: Decimal = Field(ge=0)
+	currency: str = "KES"
+	price_per_sqm: Decimal | None = None
+	bedrooms: int | None = None
+	bathrooms: int | None = None
+	square_meters: Decimal | None = None
+	lot_size_sqm: Decimal | None = None
+	plot_dimensions: str | None = None
+	land_size_raw: str | None = None
+	year_built: int | None = None
+	floor_number: int | None = None
+	total_floors: int | None = None
+	location: str | None = None
+	address: str | None = None
+	town: str | None = None
+	city: str | None = None
+	county: str | None = None
+	country: str | None = None
+	latitude: float | None = None
+	longitude: float | None = None
+	amenities: list[str] = Field(default_factory=list)
+	furnished: bool = False
+	images: list[PropertyImageRecord | str] = Field(default_factory=list)
+	video_url: str | None = None
+	agent_id: str | None = None
+	agent: ListingAgentRecord | None = None
+
+
+class ListingAgentDetails(BaseModel):
+	"""Listing-agent details; company support is deliberately kept separate."""
+	status: Literal["found", "unassigned", "profile_not_found"]
+	name: str | None = None
+	phone: str | None = None
+	email: str | None = None
+	agency_name: str | None = None
+	whatsapp_link: str | None = None
+
+
+class CustomerServiceExecutiveDetails(BaseModel):
+	name: str
+	phone: str
+	whatsapp: str
+	website: str
+
+
+class PropertyDetailsOutput(BaseModel):
+	"""Typed, JSON-safe public details for one property."""
+	id: str
+	title: str
+	description: str | None = None
+	property_type: str | None = None
+	property_subtype: str | None = None
+	listing_type: str | None = None
+	price_period: str | None = None
+	price: Decimal
+	currency: str
+	price_per_sqm: Decimal | None = None
+	bedrooms: int | None = None
+	bathrooms: int | None = None
+	square_meters: Decimal | None = None
+	lot_size_sqm: Decimal | None = None
+	plot_dimensions: str | None = None
+	land_size_raw: str | None = None
+	year_built: int | None = None
+	floor_number: int | None = None
+	total_floors: int | None = None
+	location: str | None = None
+	address: str | None = None
+	town: str | None = None
+	city: str | None = None
+	county: str | None = None
+	country: str | None = None
+	latitude: float | None = None
+	longitude: float | None = None
+	amenities: list[str]
+	furnished: bool
+	images: list[str]
+	featured_image: str | None = None
+	video_url: str | None = None
+	agent_id: str | None = None
+	listing_agent: ListingAgentDetails
+	customer_service_executive: CustomerServiceExecutiveDetails
+
+
+class PropertyDetailsResult(BaseModel):
+	"""Structured success or not-found result for a property detail lookup."""
+	status: Literal["success", "not_found"]
+	property_id: str
+	property: PropertyDetailsOutput | None = None
+	error: str | None = None
+
+
+async def _get_property_details(
+	payload: GetPropertyDetailsSchema,
+) -> PropertyDetailsResult:
+	"""Fetch and validate one property record before creating its response."""
 	logger.info("Fetching details for property ID: {}", payload.property_id)
-	prop = await db.get_property_full(payload.property_id)
-	if not prop:
-		logger.warning("Property with ID '{}' not found in database", payload.property_id)
-		return {
-			"error": f"Property with ID '{payload.property_id}' was not found. It may have been sold or removed.",
-		}
+	try:
+		property_row = await db.get_property_full(payload.property_id)
+	except Exception:
+		logger.exception(
+			"Property detail lookup failed | property_id={}",
+			payload.property_id,
+		)
+		raise
 
-	images = _image_urls(prop)
-	agent = prop.get("agent")
-	name = _agent_display_name(agent)
-	phone = (agent or {}).get("phone") or DEFAULT_AGENT_PHONE
-	email = (agent or {}).get("email") or DEFAULT_AGENT_EMAIL
+	if property_row is None:
+		message = (
+			f"Property with ID '{payload.property_id}' was not found. "
+			"It may have been sold or removed."
+		)
+		logger.warning("Property with ID '{}' was not found", payload.property_id)
+		return PropertyDetailsResult(
+			status="not_found",
+			property_id=payload.property_id,
+			error=message,
+		)
 
-	logger.success("Retrieved property details successfully | property_id={} title='{}'", payload.property_id, prop.get("title"))
-	return {
-		"status": "success",
-		"property": {
-			"id": str(prop.get("id", "")),
-			"title": prop.get("title"),
-			"description": prop.get("description"),
-			"property_type": prop.get("property_type"),
-			"property_subtype": prop.get("property_subtype"),
-			"listing_type": prop.get("listing_type"),
-			"price_period": prop.get("price_period"),
-			"price": float(prop.get("price", 0)),
-			"currency": prop.get("currency", "KES"),
-			"price_per_sqm": prop.get("price_per_sqm"),
-			"bedrooms": prop.get("bedrooms"),
-			"bathrooms": prop.get("bathrooms"),
-			"square_meters": prop.get("square_meters"),
-			"lot_size_sqm": prop.get("lot_size_sqm"),
-			"plot_dimensions": prop.get("plot_dimensions"),
-			"land_size_raw": prop.get("land_size_raw"),
-			"year_built": prop.get("year_built"),
-			"floor_number": prop.get("floor_number"),
-			"total_floors": prop.get("total_floors"),
-			"location": prop.get("location"),
-			"address": prop.get("address"),
-			"town": prop.get("town"),
-			"city": prop.get("city"),
-			"county": prop.get("county"),
-			"country": prop.get("country"),
-			"latitude": prop.get("latitude"),
-			"longitude": prop.get("longitude"),
-			"amenities": prop.get("amenities", []),
-			"furnished": prop.get("furnished", False),
-			"images": images,
-			"featured_image": images[0] if images else None,
-			"video_url": prop.get("video_url"),
-			"agent_id": prop.get("agent_id"),
-			"listing_agent": {
-				"name": name,
-				"phone": phone,
-				"email": email,
-				"agency_name": (agent or {}).get("agency_name"),
-				"whatsapp_link": _wa_link(phone),
-			},
-			"customer_service_executive": {
-				"name": "Simon",
-				"phone": DEFAULT_AGENT_PHONE,
-				"whatsapp": DEFAULT_AGENT_WA,
-				"website": WEBSITE_URL,
-			},
-		},
-	}
+	property_record = PropertyDetailsRecord.model_validate(property_row)
+	image_urls = [
+		image.url if isinstance(image, PropertyImageRecord) else image
+		for image in property_record.images
+		if isinstance(image, str)
+		or (isinstance(image, PropertyImageRecord) and image.url is not None)
+	]
+
+	if property_record.agent is None:
+		listing_agent = ListingAgentDetails(
+			status="profile_not_found" if property_record.agent_id else "unassigned"
+		)
+	else:
+		agent = property_record.agent
+		agent_name = " ".join(
+			part.strip()
+			for part in (agent.first_name, agent.last_name)
+			if part and part.strip()
+		)
+		listing_agent = ListingAgentDetails(
+			status="found",
+			name=agent_name or "Listing agent",
+			phone=agent.phone,
+			email=agent.email,
+			agency_name=agent.agency_name,
+			whatsapp_link=_wa_link(agent.phone) if agent.phone else None,
+		)
+
+	property_details = PropertyDetailsOutput(
+		id=property_record.id,
+		title=property_record.title,
+		description=property_record.description,
+		property_type=property_record.property_type,
+		property_subtype=property_record.property_subtype,
+		listing_type=property_record.listing_type,
+		price_period=property_record.price_period,
+		price=property_record.price,
+		currency=property_record.currency,
+		price_per_sqm=property_record.price_per_sqm,
+		bedrooms=property_record.bedrooms,
+		bathrooms=property_record.bathrooms,
+		square_meters=property_record.square_meters,
+		lot_size_sqm=property_record.lot_size_sqm,
+		plot_dimensions=property_record.plot_dimensions,
+		land_size_raw=property_record.land_size_raw,
+		year_built=property_record.year_built,
+		floor_number=property_record.floor_number,
+		total_floors=property_record.total_floors,
+		location=property_record.location,
+		address=property_record.address,
+		town=property_record.town,
+		city=property_record.city,
+		county=property_record.county,
+		country=property_record.country,
+		latitude=property_record.latitude,
+		longitude=property_record.longitude,
+		amenities=property_record.amenities,
+		furnished=property_record.furnished,
+		images=image_urls,
+		featured_image=image_urls[0] if image_urls else None,
+		video_url=property_record.video_url,
+		agent_id=property_record.agent_id,
+		listing_agent=listing_agent,
+		customer_service_executive=CustomerServiceExecutiveDetails(
+			name="Simon",
+			phone=DEFAULT_AGENT_PHONE,
+			whatsapp=DEFAULT_AGENT_WA,
+			website=WEBSITE_URL,
+		),
+	)
+	logger.success(
+		"Retrieved property details | property_id={} title='{}'",
+		property_record.id,
+		property_record.title,
+	)
+	return PropertyDetailsResult(
+		status="success",
+		property_id=property_record.id,
+		property=property_details,
+	)
+
+
+@tool(args_schema=GetPropertyDetailsSchema)
+async def get_property_details(property_id: str) -> Dict[str, Any]:
+	"""
+	Retrieve complete public information about a specific property by its ID.
+
+	Use this when a customer asks for more information or photos about a listing
+	that was already discovered through property search.
+
+	The result includes property attributes, location, amenities, images, and
+	customer-service contact. Listing-agent contact is reported separately as
+	found, unassigned, or profile_not_found. Company support contact details are
+	never substituted for an absent listing agent. Monetary values are serialized
+	as decimal strings to preserve precision.
+	"""
+	payload = GetPropertyDetailsSchema(property_id=property_id)
+	result = await _get_property_details(payload)
+	return result.model_dump(mode="json")
 
 
 # ═══════════════════════════════════════════════════════════════════════════════
