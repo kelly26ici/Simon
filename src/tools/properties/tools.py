@@ -242,25 +242,11 @@ async def search_properties(
 # Tool 2: Semantic (Natural Language) Search
 # ═══════════════════════════════════════════════════════════════════════════════
 
-@registry.register("semantic_search_properties", SemanticSearchSchema)
-async def semantic_search_properties(payload: SemanticSearchSchema) -> Dict[str, Any]:
-	"""
-	Search for properties using natural language. This understands the meaning
-	and intent behind a query, not just exact keyword matches.
-
-	Use this tool when the customer describes what they want in natural,
-	conversational language:
-	- "A modern family home with a big garden, quiet neighborhood, near good schools"
-	- "Luxury penthouse with city views and modern finishes"
-	- "Affordable starter apartment in a safe area with good transport links"
-
-	This is also good for lifestyle-based queries where the customer doesn't
-	know exact numbers but has a feel for what they want.
-
-	For queries with specific numbers (exact bedrooms, price range), prefer
-	search_properties instead, or use both tools and compare results.
-	"""
-	logger.info("Semantic search: '{}'", payload.query)
+async def _semantic_search_properties(
+	payload: SemanticSearchSchema,
+) -> SemanticPropertySearchPage:
+	"""Run semantic retrieval and validate every Qdrant property payload."""
+	logger.info("Semantic search | query='{}' limit={}", payload.query, payload.limit)
 
 	try:
 		results = await semantic_search(
@@ -278,35 +264,83 @@ async def semantic_search_properties(payload: SemanticSearchSchema) -> Dict[str,
 			country=payload.country,
 			bedrooms=payload.bedrooms,
 		)
-	except Exception as exc:
-		logger.exception("Semantic property search failed")
-		return {
-			"error": "Semantic search failed.",
-			"error_type": type(exc).__name__,
-			"detail": str(exc).strip() or repr(exc),
-			"hint": (
-				"This usually means the embeddings service (Cloudflare) or the "
-				"vector store (Qdrant) is unreachable, or the property index is empty. "
-				"Falling back to search_properties with specific filters may still work."
-			),
-		}
+	except Exception:
+		logger.exception("Semantic property search failed | query='{}'", payload.query)
+		raise
 
 	if not results:
-		return {
-			"total": 0,
-			"query": payload.query,
-			"message": "No properties matched your description. Try broadening your search or using search_properties with specific filters.",
-			"results": [],
-		}
+		message = (
+			"No properties matched your description. Try broadening your search "
+			"or using search_properties with specific filters."
+		)
+		logger.info("Semantic property search returned no matches | query='{}'", payload.query)
+		return SemanticPropertySearchPage(
+			total=0,
+			query=payload.query,
+			message=message,
+			results=[],
+		)
 
-	summaries = [_summarize_property(p) for p in results]
-	logger.success("Semantic property search succeeded | query='{}' found={}", payload.query, len(summaries))
+	summaries = [_summarize_property(property_row) for property_row in results]
+	logger.success(
+		"Semantic property search succeeded | query='{}' found={}",
+		payload.query,
+		len(summaries),
+	)
+	return SemanticPropertySearchPage(
+		total=len(summaries),
+		query=payload.query,
+		results=summaries,
+	)
 
-	return {
-		"total": len(summaries),
-		"query": payload.query,
-		"results": summaries,
-	}
+
+@tool(args_schema=SemanticSearchSchema)
+async def semantic_search_properties(
+	query: str,
+	limit: int = 5,
+	min_price: float | None = None,
+	max_price: float | None = None,
+	location: str | None = None,
+	city: str | None = None,
+	property_type: PropertyType | None = None,
+	listing_type: ListingType | None = None,
+	price_period: PricePeriod | None = None,
+	property_subtype: str | None = None,
+	bedrooms: int | None = None,
+	town: str | None = None,
+	country: str | None = None,
+) -> Dict[str, Any]:
+	"""
+	Find properties by natural-language meaning using Cloudflare embeddings
+	and Qdrant vector similarity.
+
+	Use this for descriptions of lifestyle, atmosphere, or preferences such as
+	a quiet family home near schools. Use search_properties for exact measurable
+	requirements like a fixed price ceiling or exact room count.
+
+	Valid searches with no matches return an empty results list. Embedding,
+	vector-store, and malformed-record failures are surfaced as tool errors.
+	"""
+	payload = SemanticSearchSchema(
+		query=query,
+		limit=limit,
+		min_price=min_price,
+		max_price=max_price,
+		location=location,
+		city=city,
+		property_type=property_type,
+		listing_type=listing_type,
+		price_period=price_period,
+		property_subtype=property_subtype,
+		bedrooms=bedrooms,
+		town=town,
+		country=country,
+	)
+	page = await _semantic_search_properties(payload)
+	result = page.model_dump(mode="json")
+	if page.message is None:
+		result.pop("message")
+	return result
 
 
 # ═══════════════════════════════════════════════════════════════════════════════
