@@ -313,6 +313,13 @@ def _to_langchain_messages(messages: list[dict[str, Any]]) -> list[Any]:
             additional_kwargs = {}
             if item.get("reasoning_content"):
                 additional_kwargs["reasoning_content"] = item["reasoning_content"]
+                # ChatNVIDIA forwards provider reasoning only when it is marked
+                # as an API field, rather than model-generated <think> text.
+                additional_kwargs["_reasoning_api_fields"] = ["reasoning_content"]
+            if raw_calls:
+                # ChatNVIDIA serializes provider-compatible tool_calls from
+                # additional_kwargs when replaying a previous tool-call turn.
+                additional_kwargs["tool_calls"] = raw_calls
             converted.append(AIMessage(
                 content=content,
                 tool_calls=tool_calls,
