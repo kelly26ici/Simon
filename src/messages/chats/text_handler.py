@@ -31,7 +31,7 @@ async def _build_customer_context_string(sender: str) -> str:
     try:
         profile = await db.get_customer_profile(sender)
     except Exception:
-        logger.exception("Customer profile enrichment failed | sender={}", sender)
+        logger.exception("Customer profile enrichment failed.")
     else:
         if profile:
             if profile.get("preferred_name"):
@@ -47,7 +47,7 @@ async def _build_customer_context_string(sender: str) -> str:
     try:
         viewings = await db.get_customer_viewings(sender, status="confirmed")
     except Exception:
-        logger.exception("Customer viewing enrichment failed | sender={}", sender)
+        logger.exception("Customer viewing enrichment failed.")
     else:
         if viewings:
             viewing_summaries = [
