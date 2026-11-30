@@ -235,10 +235,12 @@ The property service stores structured listings in Supabase and indexes searchab
 - Vector size: `1024`
 - Distance: cosine similarity
 - Embedding model: Cloudflare Workers AI `@cf/qwen/qwen3-embedding-0.6b`
-- Embedding batches: up to 20 texts
+- Embedding batches: up to 20 texts; every vector must contain exactly 1024 dimensions
+- Bulk indexing waits for Qdrant upserts to complete and raises with the failed-batch summary instead of returning a partial count
+- Embedding provider failures are propagated; no silent provider fallback is attempted
 - Qdrant payload indexes: `price`, `bedrooms`, `city`, `location`, `property_type`, `listing_type`, and `status`
 
-[`src/tools/properties/__init__.py`](src/tools/properties/__init__.py) builds rich listing text, creates the collection when needed, indexes individual or all available properties, and applies Qdrant filters before semantic search.
+[`src/tools/properties/__init__.py`](src/tools/properties/__init__.py) builds rich listing text, creates the collection when needed, indexes individual or all available properties, and applies Qdrant filters before semantic search. Bulk indexing returns `0` only when no available listings were found; failed embedding or Qdrant batches raise after the concurrent batch outcomes are collected.
 
 There are two data paths:
 
