@@ -972,6 +972,7 @@ async def create_property(payload: CreatePropertySchema) -> Dict[str, Any]:
 	warnings: list[str] = []
 	images_attached: bool | None = None
 	if images:
+		images_attached = False
 		try:
 			attached_images = await db.add_property_images(prop_id, images)
 			images_attached = len(attached_images) == len(images)
