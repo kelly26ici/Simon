@@ -367,25 +367,25 @@ class DatabaseClient:
         return saved_rows
 
     async def get_property_by_id(self, property_id: str) -> Optional[Dict[str, Any]]:
-        """Fetch a single property by its UUID."""
+        """Fetch a property by UUID; return None only when no row exists."""
         if not self.client:
-            return None
+            raise RuntimeError("Supabase client is not configured; cannot fetch a property.")
 
         def _get():
             response = (
                 self.client.table("properties")
                 .select("*")
                 .eq("id", property_id)
-                .single()
+                .maybe_single()
                 .execute()
             )
-            return response.data if response.data else None
+            return response.data
 
         try:
             return await self._run_sync(_get)
-        except Exception as exc:
-            logger.debug("Property ID {} not found or error: {}", property_id, exc)
-            return None
+        except Exception:
+            logger.exception("Failed to fetch property | property_id={}", property_id)
+            raise
 
     async def get_properties_by_ids(self, property_ids: List[str]) -> List[Dict[str, Any]]:
         """Fetch multiple properties by a list of UUIDs."""
@@ -706,18 +706,27 @@ class DatabaseClient:
         return {str(a["id"]): a for a in rows}
 
     async def get_agent(self, agent_id: Optional[str]) -> Optional[Dict[str, Any]]:
-        if not self.client or not agent_id:
+        """Fetch a listing agent; return None only when no ID or no row exists."""
+        if not agent_id:
             return None
+        if not self.client:
+            raise RuntimeError("Supabase client is not configured; cannot fetch a listing agent.")
 
         def _get():
-            try:
-                res = self.client.table("agents").select("*").eq("id", agent_id).maybe_single().execute()
-                return res.data if res.data else None
-            except Exception as exc:
-                logger.debug("get_agent({}) failed: {}", agent_id, exc)
-                return None
+            response = (
+                self.client.table("agents")
+                .select("*")
+                .eq("id", agent_id)
+                .maybe_single()
+                .execute()
+            )
+            return response.data
 
-        return await self._run_sync(_get)
+        try:
+            return await self._run_sync(_get)
+        except Exception:
+            logger.exception("Failed to fetch listing agent | agent_id={}", agent_id)
+            raise
 
     async def get_agents_by_ids(self, agent_ids: List[str]) -> Dict[str, Optional[Dict[str, Any]]]:
         return await self._run_sync(self._sync_get_agents_by_ids, agent_ids)  # type: ignore[arg-type]
@@ -757,7 +766,7 @@ class DatabaseClient:
     async def get_property_full(self, property_id: str) -> Optional[Dict[str, Any]]:
         """Property row + ordered images + agent profile (single source of truth)."""
         prop = await self.get_property_by_id(property_id)
-        if not prop:
+        if prop is None:
             return None
         images = await self.get_property_images(property_id)
         prop["images"] = images
