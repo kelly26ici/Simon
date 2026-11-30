@@ -341,30 +341,55 @@ class DatabaseClient:
         batch_size: int = 100,
         on_conflict: Optional[str] = None,
     ) -> List[Dict[str, Any]]:
-        """Insert or update multiple properties in batches.
-
-        Returns the upserted rows (with ids) so callers can attach dependent
-        data such as the image gallery.
-        """
-        if not self.client or not properties_data:
+        """Upsert every requested property batch or raise on the first failure."""
+        if not properties_data:
             return []
+        if batch_size <= 0:
+            raise ValueError("batch_size must be greater than zero.")
+        if not self.client:
+            raise RuntimeError("Supabase client is not configured; cannot upsert property batches.")
 
         saved_rows: List[Dict[str, Any]] = []
-        for i in range(0, len(properties_data), batch_size):
-            batch = properties_data[i : i + batch_size]
-            def _upsert_batch(b=batch):
+        total_batches = (len(properties_data) + batch_size - 1) // batch_size
+        for start in range(0, len(properties_data), batch_size):
+            batch_number = start // batch_size + 1
+            batch = properties_data[start : start + batch_size]
+
+            def _upsert_batch(batch_rows=batch):
                 kwargs = {}
                 if on_conflict:
                     kwargs["on_conflict"] = on_conflict
-                res = self.client.table("properties").upsert(b, **kwargs).execute()
-                return res.data or []
+                response = (
+                    self.client.table("properties")
+                    .upsert(batch_rows, **kwargs)
+                    .execute()
+                )
+                return response.data or []
 
             try:
                 rows = await self._run_sync(_upsert_batch)
+                if len(rows) != len(batch):
+                    raise RuntimeError(
+                        f"Property batch {batch_number}/{total_batches} requested "
+                        f"{len(batch)} rows but Supabase returned {len(rows)}."
+                    )
                 saved_rows.extend(rows)
-                logger.info("Upserted batch {}/{} ({} properties)", i // batch_size + 1, (len(properties_data) + batch_size - 1) // batch_size, len(rows))
-            except Exception as exc:
-                logger.error("Failed to upsert batch starting at {}: {}", i, exc)
+                logger.info(
+                    "Upserted property batch {}/{} ({} rows)",
+                    batch_number,
+                    total_batches,
+                    len(rows),
+                )
+            except Exception:
+                logger.exception(
+                    "Property batch upsert failed | batch={}/{} start={} requested={} already_saved={}",
+                    batch_number,
+                    total_batches,
+                    start,
+                    len(batch),
+                    len(saved_rows),
+                )
+                raise
 
         return saved_rows
 
@@ -390,9 +415,11 @@ class DatabaseClient:
             raise
 
     async def get_properties_by_ids(self, property_ids: List[str]) -> List[Dict[str, Any]]:
-        """Fetch multiple properties by a list of UUIDs."""
-        if not self.client or not property_ids:
+        """Fetch properties by ID; empty input or no matching rows returns an empty list."""
+        if not property_ids:
             return []
+        if not self.client:
+            raise RuntimeError("Supabase client is not configured; cannot fetch properties by ID.")
 
         def _get_many():
             response = (
@@ -405,55 +432,58 @@ class DatabaseClient:
 
         try:
             return await self._run_sync(_get_many)
-        except Exception as exc:
-            logger.exception("Error fetching properties by IDs: {}", exc)
-            return []
+        except Exception:
+            logger.exception("Failed to fetch properties by IDs | count={}", len(property_ids))
+            raise
 
     async def get_all_properties(self, limit: int = 10000, status: str = "available") -> List[Dict[str, Any]]:
-        """Fetch all properties across multiple PostgREST pages."""
-        if not self.client:
+        """Fetch properties across PostgREST pages; database failures are never treated as empty data."""
+        if limit < 0:
+            raise ValueError("limit must not be negative.")
+        if limit == 0:
             return []
+        if not self.client:
+            raise RuntimeError("Supabase client is not configured; cannot fetch properties.")
 
         def _fetch_all():
             all_rows = []
             page_size = 1000
             for start in range(0, limit, page_size):
-                end = start + page_size - 1
+                end = min(start + page_size - 1, limit - 1)
                 query = self.client.table("properties").select("*")
                 if status:
                     query = query.eq("status", status)
-                res = query.range(start, end).execute()
-                if not res.data:
-                    break
-                all_rows.extend(res.data)
-                if len(res.data) < page_size:
+                response = query.range(start, end).execute()
+                rows = response.data or []
+                all_rows.extend(rows)
+                if len(rows) < min(page_size, limit - start):
                     break
             return all_rows
 
         try:
             return await self._run_sync(_fetch_all)
-        except Exception as exc:
-            logger.exception("Error in get_all_properties: {}", exc)
-            return []
+        except Exception:
+            logger.exception("Failed to fetch all properties | limit={} status={}", limit, status)
+            raise
 
     async def search_properties(self, **filters) -> List[Dict[str, Any]]:
-        """Simple equality filter search for properties."""
+        """Simple equality search; empty matches are distinct from database failures."""
         if not self.client:
-            return []
+            raise RuntimeError("Supabase client is not configured; cannot search properties.")
 
         def _search():
             query = self.client.table("properties").select("*")
-            for k, v in filters.items():
-                if v is not None:
-                    query = query.eq(k, v)
+            for key, value in filters.items():
+                if value is not None:
+                    query = query.eq(key, value)
             response = query.execute()
             return response.data or []
 
         try:
             return await self._run_sync(_search)
-        except Exception as exc:
-            logger.exception("Error in search_properties: {}", exc)
-            return []
+        except Exception:
+            logger.exception("Simple property search failed | filters={}", sorted(filters))
+            raise
 
     async def search_properties_advanced(
         self,
@@ -704,15 +734,17 @@ class DatabaseClient:
     # ═══════════════════════════════════════════════════════════════════════════
 
     def _sync_get_agents_by_ids(self, agent_ids: List[str]) -> Dict[str, Dict[str, Any]]:
-        """Synchronous fetch of agents by id (usable inside the search thread)."""
-        if not self.client or not agent_ids:
+        """Synchronously fetch requested agent rows; only genuine misses return an empty mapping."""
+        if not agent_ids:
             return {}
+        if not self.client:
+            raise RuntimeError("Supabase client is not configured; cannot fetch agents by ID.")
         try:
             rows = self.client.table("agents").select("*").in_("id", agent_ids).execute().data or []
-        except Exception as exc:
-            logger.debug("agents batch fetch failed: {}", exc)
-            return {}
-        return {str(a["id"]): a for a in rows}
+        except Exception:
+            logger.exception("Failed to fetch agents by IDs | count={}", len(agent_ids))
+            raise
+        return {str(agent["id"]): agent for agent in rows}
 
     async def get_agent(self, agent_id: Optional[str]) -> Optional[Dict[str, Any]]:
         """Fetch a listing agent; return None only when no ID or no row exists."""
