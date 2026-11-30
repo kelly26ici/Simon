@@ -20,6 +20,25 @@ async def test_check_payment_history_returns_payment_status():
 
 
 @pytest.mark.asyncio
+async def test_check_payment_history_returns_false_when_no_successful_payment_exists():
+    with patch(
+        "src.tools.memory.tools.db.check_payment_history",
+        new=AsyncMock(return_value=False),
+    ):
+        assert await _check_payment_history("254701454854") == {"has_paid": False}
+
+
+@pytest.mark.asyncio
+async def test_check_payment_history_propagates_database_errors():
+    with patch(
+        "src.tools.memory.tools.db.check_payment_history",
+        new=AsyncMock(side_effect=RuntimeError("payment history unavailable")),
+    ):
+        with pytest.raises(RuntimeError, match="payment history unavailable"):
+            await _check_payment_history("254701454854")
+
+
+@pytest.mark.asyncio
 async def test_search_past_conversations_returns_empty_status_when_no_messages():
     with patch(
         "src.tools.memory.tools.db.get_messages",
