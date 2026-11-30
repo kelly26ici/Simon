@@ -1,9 +1,9 @@
 """
 Agent-facing property tools for the LangChain agent.
 
-The structured search, semantic search, comparison, and listing-write functions remain
-on the transitional ToolRegistry adapter. get_property_details is a native LangChain
-tool with Pydantic-validated database records and structured output.
+Structured property search and property details are native LangChain tools with
+Pydantic-validated inputs, database records, and structured output. Semantic search,
+comparison, and listing-write functions still use the transitional ToolRegistry adapter.
 
 Data-model notes (Property254-compatible, see SQl/schema.sql):
     * Listing agent lives in the normalized `agents` table, referenced by
@@ -81,7 +81,12 @@ def _image_urls(prop: Dict[str, Any]) -> List[str]:
 def _summarize_property(p: Dict[str, Any]) -> Dict[str, Any]:
 	"""Validate and serialize one concise property summary."""
 	record = PropertySearchRecord.model_validate(p)
-	image_urls = _image_urls(p)
+	image_urls = [
+		image.url if isinstance(image, PropertyImageRecord) else image
+		for image in (record.images or [])
+		if isinstance(image, str)
+		or (isinstance(image, PropertyImageRecord) and image.url is not None)
+	]
 	amenities = record.amenities[:6] if record.amenities is not None else None
 	summary = PropertySearchSummary(
 		id=record.id,
