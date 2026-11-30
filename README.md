@@ -198,7 +198,7 @@ Supported property types include `house`, `apartment`, `land`, `commercial`, `to
 
 | Tool | Purpose |
 |---|---|
-| `save_customer_fact` | Persists a named customer fact; the tool only reports success after the Supabase profile upsert returns a saved row |
+| `save_customer_fact` | Native LangChain write tool; saves a named customer fact using trusted runtime identity rather than a model-supplied phone number |
 | `get_customer_preferences` | Native LangChain read tool; retrieves the active customer's profile using trusted runtime identity |
 | `update_conversation_summary` | Persists the authoritative `conversation_summaries` row; the customer-profile metadata copy is a secondary best-effort backup |
 | `notify_owner` | Sends a Telegram alert; latest-summary enrichment is best-effort and does not suppress the notification if the summary store is unavailable |
