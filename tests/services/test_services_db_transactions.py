@@ -161,3 +161,111 @@ async def test_get_mpesa_transaction_rejects_empty_checkout_id():
     with patch.object(db, "client", MagicMock()):
         with pytest.raises(ValueError, match="checkout_request_id must not be empty"):
             await db.get_mpesa_transaction(" ")
+
+
+@pytest.mark.asyncio
+async def test_create_pending_mpesa_transaction_without_client_raises():
+    with patch.object(db, "client", None):
+        with pytest.raises(RuntimeError, match="Supabase client is not configured"):
+            await db.create_mpesa_transaction_if_absent(
+                "ws_CO_12345",
+                {"state": "pending", "amount": 50000},
+            )
+
+
+@pytest.mark.asyncio
+async def test_create_pending_mpesa_transaction_inserts_and_returns_new_row():
+    expected = {
+        "checkout_request_id": "ws_CO_12345",
+        "phone_number": "254700000000",
+        "amount": 50000,
+        "state": "pending",
+    }
+    client = MagicMock()
+    client.table.return_value.upsert.return_value.select.return_value.execute.return_value = (
+        SimpleNamespace(data=[expected])
+    )
+    with (
+        patch.object(db, "client", client),
+        patch.object(db, "_run_sync", new=AsyncMock(side_effect=execute_sync)),
+    ):
+        result = await db.create_mpesa_transaction_if_absent(
+            "ws_CO_12345",
+            {"phone_number": "254700000000", "amount": 50000, "state": "pending"},
+        )
+
+    assert result == expected
+    client.table.return_value.upsert.assert_called_once_with(
+        {
+            "checkout_request_id": "ws_CO_12345",
+            "phone_number": "254700000000",
+            "amount": 50000,
+            "state": "pending",
+        },
+        ignore_duplicates=True,
+    )
+
+
+@pytest.mark.asyncio
+async def test_create_pending_mpesa_transaction_preserves_callback_row_when_it_wins_race():
+    callback_row = {
+        "checkout_request_id": "ws_CO_12345",
+        "phone_number": "254700000000",
+        "amount": 50000,
+        "state": "success",
+        "mpesa_receipt": "RCP123",
+    }
+    client = MagicMock()
+    client.table.return_value.upsert.return_value.select.return_value.execute.return_value = (
+        SimpleNamespace(data=[])
+    )
+    with (
+        patch.object(db, "client", client),
+        patch.object(db, "_run_sync", new=AsyncMock(side_effect=execute_sync)),
+        patch.object(
+            db,
+            "get_mpesa_transaction",
+            new=AsyncMock(return_value=callback_row),
+        ) as get_transaction,
+    ):
+        result = await db.create_mpesa_transaction_if_absent(
+            "ws_CO_12345",
+            {"phone_number": "254700000000", "amount": 50000, "state": "pending"},
+        )
+
+    assert result == callback_row
+    assert result["state"] == "success"
+    assert result["mpesa_receipt"] == "RCP123"
+    get_transaction.assert_awaited_once_with("ws_CO_12345")
+
+
+@pytest.mark.asyncio
+async def test_create_pending_mpesa_transaction_raises_if_insert_returns_no_row_and_no_existing_record():
+    client = MagicMock()
+    client.table.return_value.upsert.return_value.select.return_value.execute.return_value = (
+        SimpleNamespace(data=[])
+    )
+    with (
+        patch.object(db, "client", client),
+        patch.object(db, "_run_sync", new=AsyncMock(side_effect=execute_sync)),
+        patch.object(db, "get_mpesa_transaction", new=AsyncMock(return_value=None)),
+    ):
+        with pytest.raises(RuntimeError, match="no existing transaction was found"):
+            await db.create_mpesa_transaction_if_absent(
+                "ws_CO_12345",
+                {"state": "pending"},
+            )
+
+
+@pytest.mark.asyncio
+async def test_create_pending_mpesa_transaction_propagates_query_errors():
+    client = MagicMock()
+    client.table.return_value.upsert.return_value.select.return_value.execute.side_effect = (
+        RuntimeError("pending transaction insert unavailable")
+    )
+    with patch.object(db, "client", client):
+        with pytest.raises(RuntimeError, match="pending transaction insert unavailable"):
+            await db.create_mpesa_transaction_if_absent(
+                "ws_CO_12345",
+                {"state": "pending"},
+            )
