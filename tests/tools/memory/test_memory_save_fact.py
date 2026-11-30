@@ -7,7 +7,6 @@ from src.tools.memory.tools import _save_customer_fact, save_customer_fact
 from pydantic import ValidationError
 
 from src.tools.memory.schemas import SaveCustomerFactInput, SaveCustomerFactSchema
-from src.tools.runtime_context import EmptyToolInput
 
 
 @pytest.mark.asyncio
@@ -46,6 +45,12 @@ async def test_save_customer_fact_propagates_profile_write_failures():
 def test_save_customer_fact_schema_does_not_expose_customer_identity():
     assert "phone_number" not in save_customer_fact.args_schema.model_fields
     assert "customer_phone" not in save_customer_fact.args_schema.model_fields
+    with pytest.raises(ValidationError):
+        save_customer_fact.args_schema.model_validate({
+            "field": "preferred_name",
+            "value": "Brian",
+            "phone_number": "254700000000",
+        })
 
 
 def test_save_customer_fact_is_a_native_langchain_tool():
