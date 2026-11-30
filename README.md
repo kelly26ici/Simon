@@ -189,9 +189,9 @@ Supported property types include `house`, `apartment`, `land`, `commercial`, `to
 
 | Tool | Purpose |
 |---|---|
-| `schedule_property_viewing` | Creates a physical or virtual viewing in `scheduled_viewings`, optionally linked to a property |
+| `schedule_property_viewing` | Creates a physical or virtual viewing only after Supabase returns a persisted booking ID; optional profile-enrichment failures are reported separately |
 | `get_my_scheduled_viewings` | Native LangChain read tool; retrieves the active customer's viewings using trusted runtime identity |
-| `cancel_property_viewing` | Cancels a viewing after checking the viewing ID and customer phone |
+| `cancel_property_viewing` | Cancels only a viewing owned by the active customer; repeated cancellation is idempotent and database failures are surfaced |
 | `get_support_contact` | Native LangChain tool that returns Simon's contact details and an explicit listing-agent lookup status |
 
 ### Customer memory and conversation history
