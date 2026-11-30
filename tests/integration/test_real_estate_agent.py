@@ -4,6 +4,7 @@ Tests for Simon Real Estate Agent Tools and Workflows.
 """
 
 import pytest
+from langchain_core.tools import BaseTool
 from unittest.mock import AsyncMock, patch, MagicMock
 
 import src.tools  # noqa: F401
@@ -38,11 +39,17 @@ async def test_tool_registry_contains_real_estate_tools():
     assert "schedule_property_viewing" in names
     assert "get_my_scheduled_viewings" in names
     assert "cancel_property_viewing" in names
-    assert "calculate_mortgage" in names
+    assert "calculate_mortgage" not in names
+    assert isinstance(calculate_mortgage, BaseTool)
     assert "save_customer_fact" in names
     assert "get_customer_preferences" in names
     assert "get_support_contact" in names
     assert "create_property" in names
+
+    from src.services.agent import _registered_tools
+
+    agent_tools = _registered_tools()
+    assert any(tool.name == "calculate_mortgage" for tool in agent_tools)
 
 
 @pytest.mark.asyncio
@@ -84,7 +91,7 @@ async def test_calculate_mortgage():
         interest_rate_annual=13.5,
         loan_term_years=20,
     )
-    result = await calculate_mortgage(payload)
+    result = await calculate_mortgage.ainvoke(payload.model_dump())
     assert result["currency"] == "KES"
     assert result["down_payment"]["amount"] == 4000000.0
     assert result["loan_details"]["principal_loan_amount"] == 16000000.0
