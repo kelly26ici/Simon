@@ -58,3 +58,21 @@ def test_property_image_batch_query_errors_propagate():
     with patch.object(db, "client", client):
         with pytest.raises(RuntimeError, match="property image query unavailable"):
             db._sync_get_property_images_batch(["prop_123"])
+
+
+
+@pytest.mark.asyncio
+async def test_get_property_images_returns_ordered_batch_result():
+    expected_images = [{"id": "image-1", "url": "https://example.com/image.jpg"}]
+    with patch.object(
+        db,
+        "_run_sync",
+        new=AsyncMock(return_value={"prop_123": expected_images}),
+    ) as run_sync:
+        result = await db.get_property_images("prop_123")
+
+    assert result == expected_images
+    run_sync.assert_awaited_once_with(
+        db._sync_get_property_images_batch,
+        ["prop_123"],
+    )
