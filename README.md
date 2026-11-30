@@ -721,7 +721,7 @@ uv run python -m pytest tests/test_formatter_splitter.py -v
 uv run python -m pytest tests/test_llm.py -v
 ```
 
-The GitHub Actions workflow runs on pushes and pull requests to `main` against Python 3.12 and 3.13. It installs the package with `pip install -e ".[dev]"`, runs the test suite, supplies test environment values, and performs a tracked-secret scan.
+The GitHub Actions workflow runs on pushes and pull requests to `main` against Python 3.12 and 3.13. It installs the project, `pytest`, and `pytest-asyncio`, installs FFmpeg for audio-module test collection, runs the test suite, supplies test environment values, and performs a tracked-secret scan.
 
 The repository includes unit tests, integration-style tests, data-integrity tests, provider checks, audio/downloader hardening tests, formatter tests, M-Pesa tests, tool-registry tests, and optional live-service checks. Tests that require live Supabase, Qdrant, Cloudflare, NVIDIA, or other external services should be run only when their credentials and service availability are intentionally configured.
 
