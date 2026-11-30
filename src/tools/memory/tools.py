@@ -1,3 +1,4 @@
+from langchain.tools import ToolRuntime, tool
 from loguru import logger
 from src.tools.registry import registry
 from src.tools.memory.schemas import (
@@ -9,6 +10,11 @@ from src.tools.memory.schemas import (
     SearchConversationHistorySchema,
 )
 from src.services.db import db
+from src.tools.runtime_context import (
+    EmptyToolInput,
+    get_trusted_customer_phone,
+    missing_customer_identity_result,
+)
 
 
 @registry.register("save_customer_fact", SaveCustomerFactSchema)
@@ -25,15 +31,23 @@ async def save_customer_fact(payload: SaveCustomerFactSchema) -> dict:
     return {"status": "success", "message": f"Saved {field_name} for {payload.phone_number}"}
 
 
-@registry.register("get_customer_preferences", GetCustomerPreferencesSchema)
-async def get_customer_preferences(payload: GetCustomerPreferencesSchema) -> dict:
-    """Retrieve all saved profile facts and preferences for a customer."""
-    profile = await db.get_customer_profile(payload.phone_number)
-    if not profile:
-        logger.warning("No profile recorded yet for customer {}", payload.phone_number)
+async def _get_customer_preferences(phone_number: str) -> dict:
+    """Retrieve all saved profile facts and preferences for one verified customer."""
+    profile = await db.get_customer_profile(phone_number)
+    if profile is None:
+        logger.info("No customer preference profile exists.")
         return {"status": "not_found", "message": "No recorded profile yet for this customer."}
-    logger.success("Customer preferences retrieved | phone={}", payload.phone_number)
+    logger.success("Customer preferences retrieved.")
     return {"status": "success", "profile": profile}
+
+
+@tool(args_schema=EmptyToolInput)
+async def get_customer_preferences(runtime: ToolRuntime) -> dict:
+    """Retrieve the active customer's saved profile and preference metadata."""
+    phone_number = get_trusted_customer_phone(runtime.context)
+    if phone_number is None:
+        return missing_customer_identity_result()
+    return await _get_customer_preferences(phone_number)
 
 
 @registry.register("update_conversation_summary", UpdateConversationSummarySchema)
@@ -129,49 +143,74 @@ async def notify_owner(payload: NotifyOwnerSchema) -> dict:
     }
 
 
-@registry.register("check_payment_history", CheckPaymentHistorySchema)
-async def check_payment_history(payload: CheckPaymentHistorySchema) -> dict:
-    """Check if this customer's phone number has any successful past M-Pesa transactions."""
-    has_paid = await db.check_payment_history(payload.phone_number)
-    logger.success("Payment history checked | phone={} has_paid={}", payload.phone_number, has_paid)
+async def _check_payment_history(phone_number: str) -> dict:
+    """Check for successful M-Pesa transactions belonging to a verified customer."""
+    has_paid = await db.check_payment_history(phone_number)
+    logger.success("Customer payment history checked | has_paid={}", has_paid)
     return {"has_paid": has_paid}
 
 
-@registry.register("search_past_conversations", SearchConversationHistorySchema)
-async def search_past_conversations(payload: SearchConversationHistorySchema) -> dict:
-    """Retrieve past conversation messages for this customer from permanent storage.
+@tool(args_schema=EmptyToolInput)
+async def check_payment_history(runtime: ToolRuntime) -> dict:
+    """Check whether the active customer has any successful past M-Pesa payments."""
+    phone_number = get_trusted_customer_phone(runtime.context)
+    if phone_number is None:
+        return missing_customer_identity_result()
+    return await _check_payment_history(phone_number)
 
-    Use this when the customer references something discussed earlier that is
-    no longer in the current Redis context window — e.g. a property they were
-    interested in last week, a viewing they booked, or their stated budget.
-    """
+
+async def _search_past_conversations(
+    phone_number: str,
+    limit: int = 20,
+    offset: int = 0,
+) -> dict:
+    """Retrieve bounded persistent conversation history for a verified customer."""
     messages = await db.get_messages(
-        payload.phone_number,
-        limit=max(1, min(payload.limit, 100)),
-        offset=max(0, payload.offset),
+        phone_number,
+        limit=limit,
+        offset=offset,
     )
     if not messages:
-        logger.info("No past conversation messages found for {}", payload.phone_number)
-        return {"status": "empty", "history": "No past conversation history found for this customer."}
+        logger.info("No past conversation messages found.")
+        return {
+            "status": "empty",
+            "history": "No past conversation history found for this customer.",
+        }
 
     lines: list[str] = []
-    for m in messages:
-        ts = m.get("created_at", "") or ""
-        role = m.get("role", "unknown")
-        content = m.get("content") or {}
-        text = ""
+    for message in messages:
+        timestamp = message.get("created_at", "") or ""
+        role = message.get("role", "unknown")
+        content = message.get("content") or {}
+        message_text = ""
         if isinstance(content, dict):
             parts = content.get("content") or []
             if parts and isinstance(parts, list):
                 first = parts[0]
                 if isinstance(first, dict):
-                    text = first.get("text", "") or ""
-        if not text and isinstance(content, str):
-            text = content
-        lines.append(f"[{ts}] {role}: {text[:500]}")
+                    message_text = first.get("text", "") or ""
+        if not message_text and isinstance(content, str):
+            message_text = content
+        lines.append(f"[{timestamp}] {role}: {message_text[:500]}")
 
-    history = "\n".join(lines)
-    logger.success(
-        "Past conversation retrieved | phone={} messages={}", payload.phone_number, len(messages)
-    )
+    history = "\\n".join(lines)
+    logger.success("Past conversation retrieved | messages={}", len(messages))
     return {"status": "success", "history": history}
+
+
+@tool(args_schema=SearchPastConversationsInput)
+async def search_past_conversations(
+    runtime: ToolRuntime,
+    limit: int = 20,
+    offset: int = 0,
+) -> dict:
+    """
+    Retrieve the active customer's past messages from durable storage.
+
+    Use this when they refer to something discussed earlier than the current
+    conversation window, such as a previously discussed property, viewing, or budget.
+    """
+    phone_number = get_trusted_customer_phone(runtime.context)
+    if phone_number is None:
+        return missing_customer_identity_result()
+    return await _search_past_conversations(phone_number, limit=limit, offset=offset)
