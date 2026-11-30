@@ -196,6 +196,8 @@ async def calculate_mortgage(
     Returns the down payment, loan principal, estimated monthly payment, total interest,
     estimated acquisition costs, and recommended minimum gross monthly income.
     Monetary amounts are serialized as decimal strings to avoid binary-float precision loss.
+    Acquisition costs are estimates; stamp duty uses the 4% municipal rate and can vary
+    with the property's location and transaction details.
     """
     payload = MortgageCalculatorSchema(
         property_price=property_price,
