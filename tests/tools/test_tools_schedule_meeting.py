@@ -51,6 +51,7 @@ async def test_get_my_scheduled_viewings():
         res = await _get_my_scheduled_viewings("254700000000")
         assert res["total"] == 1
         assert len(res["viewings"]) == 1
+        assert "customer_phone" not in res
 
 
 @pytest.mark.asyncio
