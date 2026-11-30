@@ -22,7 +22,7 @@ logger.add("logs/text_handler.log", rotation="100 MB")
 
 
 async def _build_customer_context_string(sender: str) -> str:
-    """Builds a contextual profile string for the current user."""
+    """Build optional customer context while isolating independent read failures."""
     context_lines = [
         "Customer identity is resolved server-side. Do not ask for or invent the customer phone number.",
         f"Current Timestamp (UTC): {datetime.now(timezone.utc).strftime('%Y-%m-%d %H:%M:%S UTC')}",
@@ -30,6 +30,9 @@ async def _build_customer_context_string(sender: str) -> str:
 
     try:
         profile = await db.get_customer_profile(sender)
+    except Exception:
+        logger.exception("Customer profile enrichment failed | sender={}", sender)
+    else:
         if profile:
             if profile.get("preferred_name"):
                 context_lines.append(f"Customer Name: {profile['preferred_name']}")
@@ -41,14 +44,17 @@ async def _build_customer_context_string(sender: str) -> str:
             if metadata:
                 context_lines.append(f"Learned Customer Facts & Preferences: {json.dumps(metadata)}")
 
+    try:
         viewings = await db.get_customer_viewings(sender, status="confirmed")
+    except Exception:
+        logger.exception("Customer viewing enrichment failed | sender={}", sender)
+    else:
         if viewings:
-            viewing_summaries = []
-            for v in viewings[:3]:
-                viewing_summaries.append(f"Booking #{v.get('id', '')[:8]}: {v.get('viewing_date')} ({v.get('status')})")
+            viewing_summaries = [
+                f"Booking #{viewing.get('id', '')[:8]}: {viewing.get('viewing_date')} ({viewing.get('status')})"
+                for viewing in viewings[:3]
+            ]
             context_lines.append(f"Upcoming Viewings: {'; '.join(viewing_summaries)}")
-    except Exception as exc:
-        logger.debug("Failed to build customer context for {}: {}", sender, exc)
 
     return "\n".join(context_lines)
 
