@@ -17,8 +17,8 @@ from src.tools.properties.schemas import SearchPropertiesSchema, SemanticSearchS
 from src.tools.properties.tools import search_properties, semantic_search_properties, compare_properties, get_property_details
 from src.tools.finance import MortgageCalculatorSchema, calculate_mortgage
 from src.tools.schedule_meeting import ScheduleViewingSchema, schedule_property_viewing
-from src.tools.memory.schemas import SaveCustomerFactSchema, GetCustomerPreferencesSchema
-from src.tools.memory.tools import save_customer_fact, get_customer_preferences
+from src.tools.memory.schemas import SaveCustomerFactSchema
+from src.tools.memory.tools import save_customer_fact, _get_customer_preferences
 
 
 @pytest.mark.asyncio
@@ -99,7 +99,7 @@ async def test_customer_profile_learning_in_conversation():
     assert save_res2["status"] == "success"
 
     # Retrieve learned profile
-    pref_res = await get_customer_preferences(GetCustomerPreferencesSchema(phone_number=phone))
+    pref_res = await _get_customer_preferences(phone)
     assert pref_res["status"] == "success"
     profile = pref_res["profile"]
     assert profile["preferred_name"] == "Wanjala Wafula"
