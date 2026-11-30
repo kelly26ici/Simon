@@ -918,13 +918,19 @@ class DatabaseClient:
         duration_minutes: int = 30,
         notes: Optional[str] = None,
     ) -> Dict[str, Any]:
-        """Book a property viewing appointment."""
+        """Create a viewing and return its persisted row; never fabricate booking IDs."""
         if not self.client:
-            return {"status": "error", "message": "Database unavailable"}
+            raise RuntimeError("Supabase client is not configured; cannot create a scheduled viewing.")
+        if not customer_phone or not customer_phone.strip():
+            raise ValueError("customer_phone must not be empty.")
+        if not viewing_date or not viewing_date.strip():
+            raise ValueError("viewing_date must not be empty.")
+        if not 15 <= duration_minutes <= 180:
+            raise ValueError("duration_minutes must be between 15 and 180.")
 
         payload = {
             "property_id": property_id,
-            "customer_phone": customer_phone,
+            "customer_phone": customer_phone.strip(),
             "customer_name": customer_name,
             "viewing_date": viewing_date,
             "duration_minutes": duration_minutes,
@@ -933,15 +939,22 @@ class DatabaseClient:
         }
 
         def _insert():
-            try:
-                resp = self.client.table("scheduled_viewings").insert(payload).execute()
-                return resp.data[0] if resp.data else payload
-            except Exception as e:
-                # If table is missing in remote DB, log and return structured payload
-                logger.warning("scheduled_viewings table insert failed: {}", e)
-                return {**payload, "id": "mock-viewing-id"}
+            response = (
+                self.client.table("scheduled_viewings")
+                .insert(payload)
+                .select("*")
+                .execute()
+            )
+            rows = response.data or []
+            if not rows or not rows[0].get("id"):
+                raise RuntimeError("Supabase viewing insert returned no persisted booking ID.")
+            return rows[0]
 
-        return await self._run_sync(_insert)
+        try:
+            return await self._run_sync(_insert)
+        except Exception:
+            logger.exception("Failed to create scheduled viewing.")
+            raise
 
     async def get_customer_viewings(
         self,
@@ -971,19 +984,52 @@ class DatabaseClient:
             raise
 
     async def cancel_scheduled_viewing(self, viewing_id: str, customer_phone: str) -> bool:
-        """Cancel a viewing appointment."""
+        """Cancel a customer's viewing; only a genuine ownership miss returns False.
+
+        Repeating a cancellation is idempotent: an already-cancelled booking
+        owned by the supplied customer still returns True.
+        """
         if not self.client:
-            return False
+            raise RuntimeError("Supabase client is not configured; cannot cancel a scheduled viewing.")
+        if not viewing_id or not viewing_id.strip():
+            raise ValueError("viewing_id must not be empty.")
+        if not customer_phone or not customer_phone.strip():
+            raise ValueError("customer_phone must not be empty.")
+
+        normalized_phone = customer_phone.strip()
+        normalized_viewing_id = viewing_id.strip()
 
         def _cancel():
-            try:
-                self.client.table("scheduled_viewings").update({"status": "cancelled"}).eq("id", viewing_id).eq("customer_phone", customer_phone).execute()
+            response = (
+                self.client.table("scheduled_viewings")
+                .update({"status": "cancelled"})
+                .eq("id", normalized_viewing_id)
+                .eq("customer_phone", normalized_phone)
+                .neq("status", "cancelled")
+                .select("id")
+                .execute()
+            )
+            if response.data:
                 return True
-            except Exception as e:
-                logger.warning("Failed to cancel viewing: {}", e)
-                return False
 
-        return await self._run_sync(_cancel)
+            # No updated row can mean either an ownership miss or an earlier
+            # successful cancellation. Read the same owner-scoped row to tell.
+            existing = (
+                self.client.table("scheduled_viewings")
+                .select("id, status")
+                .eq("id", normalized_viewing_id)
+                .eq("customer_phone", normalized_phone)
+                .maybe_single()
+                .execute()
+            )
+            row = existing.data
+            return bool(row and row.get("status") == "cancelled")
+
+        try:
+            return await self._run_sync(_cancel)
+        except Exception:
+            logger.exception("Failed to cancel scheduled viewing.")
+            raise
 
     # ═══════════════════════════════════════════════════════════════════════════
     # M-Pesa Transactions
