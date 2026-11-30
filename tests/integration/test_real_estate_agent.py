@@ -21,8 +21,8 @@ from src.tools.schedule_meeting import (
 from src.tools.finance import MortgageCalculatorSchema, calculate_mortgage
 from src.tools.properties.schemas import GetPropertyDetailsSchema
 from src.tools.properties.tools import get_property_details, search_properties, semantic_search_properties, compare_properties, create_property
-from src.tools.memory.schemas import GetCustomerPreferencesSchema
-from src.tools.memory.tools import get_customer_preferences
+from src.tools.memory.tools import get_customer_preferences, check_payment_history, search_past_conversations
+from src.tools.schedule_meeting import get_my_scheduled_viewings
 from src.messages.chats.text_handler import _build_customer_context_string
 from src.services.llm import _build_openai_messages
 
@@ -41,12 +41,18 @@ async def test_tool_registry_contains_real_estate_tools():
     assert "get_property_details" not in names
     assert isinstance(get_property_details, BaseTool)
     assert "schedule_property_viewing" in names
-    assert "get_my_scheduled_viewings" in names
+    assert "get_my_scheduled_viewings" not in names
+    assert isinstance(get_my_scheduled_viewings, BaseTool)
     assert "cancel_property_viewing" in names
     assert "calculate_mortgage" not in names
     assert isinstance(calculate_mortgage, BaseTool)
     assert "save_customer_fact" in names
-    assert "get_customer_preferences" in names
+    assert "get_customer_preferences" not in names
+    assert isinstance(get_customer_preferences, BaseTool)
+    assert "check_payment_history" not in names
+    assert isinstance(check_payment_history, BaseTool)
+    assert "search_past_conversations" not in names
+    assert isinstance(search_past_conversations, BaseTool)
     assert "get_support_contact" not in names
     assert isinstance(get_support_contact, BaseTool)
     assert "compare_properties" not in names
@@ -67,6 +73,10 @@ async def test_tool_registry_contains_real_estate_tools():
     assert any(tool.name == "semantic_search_properties" for tool in agent_tools)
     assert any(tool.name == "compare_properties" for tool in agent_tools)
     assert any(tool.name == "create_property" for tool in agent_tools)
+    assert any(tool.name == "get_customer_preferences" for tool in agent_tools)
+    assert any(tool.name == "check_payment_history" for tool in agent_tools)
+    assert any(tool.name == "search_past_conversations" for tool in agent_tools)
+    assert any(tool.name == "get_my_scheduled_viewings" for tool in agent_tools)
 
 
 @pytest.mark.asyncio
@@ -244,3 +254,18 @@ async def test_customer_context_building():
         assert msgs[0]["role"] == "system"
         assert "CURRENT CONVERSATION CONTEXT" in msgs[0]["content"]
         assert "Rex Kelly" in msgs[0]["content"]
+
+
+def test_customer_read_tool_schemas_never_expose_phone_numbers():
+    from src.tools.runtime_context import EmptyToolInput
+
+    for customer_read_tool in (
+        get_customer_preferences,
+        check_payment_history,
+        get_my_scheduled_viewings,
+    ):
+        assert customer_read_tool.args_schema.model_fields == EmptyToolInput.model_fields
+
+    assert set(search_past_conversations.args_schema.model_fields) == {"limit", "offset"}
+    assert "phone_number" not in search_past_conversations.args_schema.model_fields
+    assert "customer_phone" not in search_past_conversations.args_schema.model_fields
