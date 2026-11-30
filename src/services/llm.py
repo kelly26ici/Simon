@@ -91,6 +91,10 @@ def resolve_llm_config() -> Tuple[str, str, str, str]:
     return "nvidia", "https://integrate.api.nvidia.com/v1", "", DEFAULT_NVIDIA_MODEL
 
 
+_active_provider, _active_base_url, _active_key, _active_model = resolve_llm_config()
+MODEL_NAME = _active_model
+
+
 def _build_openai_messages(
     history: list[dict],
     customer_context: Optional[str] = None,
