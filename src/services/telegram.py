@@ -2,12 +2,11 @@
 
 from __future__ import annotations
 
-import os
 from typing import Any, Dict, List, Optional
 import httpx
 from loguru import logger
 
-from src.configs.settings import TELEGRAM_BOT_TOKEN, SIMON_CHAT_ID
+from src.configs.settings import TELEGRAM_BOT_TOKEN, SIMON_CHAT_ID, RENDER_BASE_URL
 from src.core.redis import RedisStore
 from src.services.db import db
 
@@ -50,7 +49,7 @@ async def get_simon_chat_id() -> Optional[str]:
         logger.debug("Could not fetch SIMON_CHAT_ID from DB: {}", exc)
 
     # 4. Environment
-    env_id = (SIMON_CHAT_ID or os.getenv("SIMON_CHAT_ID", "")).strip()
+    env_id = (SIMON_CHAT_ID).strip()
     if env_id:
         _cached_simon_chat_id = env_id
         return _cached_simon_chat_id
@@ -143,7 +142,7 @@ async def send_telegram_message(
     - Retries automatically without markdown parse_mode if formatting syntax fails.
     - Never raises unhandled exceptions to prevent disrupting caller flows.
     """
-    token = (TELEGRAM_BOT_TOKEN or os.getenv("TELEGRAM_BOT_TOKEN", "")).strip()
+    token = (TELEGRAM_BOT_TOKEN).strip()
     if not token:
         logger.warning(
             "Telegram notification skipped: TELEGRAM_BOT_TOKEN is not set in environment."
@@ -219,13 +218,13 @@ async def send_telegram_message(
 
 async def set_telegram_webhook(webhook_url: Optional[str] = None) -> bool:
     """Configures the Telegram bot webhook to point to our backend."""
-    token = (TELEGRAM_BOT_TOKEN or os.getenv("TELEGRAM_BOT_TOKEN", "")).strip()
+    token = (TELEGRAM_BOT_TOKEN).strip()
     if not token:
         logger.warning("Cannot set Telegram webhook: TELEGRAM_BOT_TOKEN is missing.")
         return False
 
     url = f"{TELEGRAM_API_BASE}/bot{token}/setWebhook"
-    target_url = webhook_url or f"{os.getenv('RENDER_BASE_URL', '').rstrip('/')}/telegram/webhook"
+    target_url = webhook_url or f"{RENDER_BASE_URL.rstrip('/')}/telegram/webhook"
 
     if not target_url or not target_url.startswith("https://"):
         logger.warning("Cannot set Telegram webhook: URL must start with https://, got '{}'", target_url)
@@ -246,7 +245,7 @@ async def set_telegram_webhook(webhook_url: Optional[str] = None) -> bool:
 
 async def get_telegram_webhook_info() -> Dict[str, Any]:
     """Retrieves current Telegram webhook registration status."""
-    token = (TELEGRAM_BOT_TOKEN or os.getenv("TELEGRAM_BOT_TOKEN", "")).strip()
+    token = (TELEGRAM_BOT_TOKEN).strip()
     if not token:
         return {"ok": False, "error": "TELEGRAM_BOT_TOKEN is missing."}
 
@@ -262,7 +261,7 @@ async def get_telegram_webhook_info() -> Dict[str, Any]:
 
 async def get_telegram_me() -> Dict[str, Any]:
     """Tests bot token authentication and returns bot details."""
-    token = (TELEGRAM_BOT_TOKEN or os.getenv("TELEGRAM_BOT_TOKEN", "")).strip()
+    token = (TELEGRAM_BOT_TOKEN).strip()
     if not token:
         return {"ok": False, "error": "TELEGRAM_BOT_TOKEN is missing."}
 
