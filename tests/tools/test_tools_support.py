@@ -89,3 +89,29 @@ async def test_get_support_contact_surfaces_database_errors():
     ):
         with pytest.raises(RuntimeError, match="database unavailable"):
             await get_support_contact.ainvoke(payload.model_dump(mode="json"))
+
+
+
+@pytest.mark.asyncio
+async def test_get_support_contact_reports_missing_agent_profile():
+    payload = ContactSupportSchema(property_id="prop-with-missing-agent")
+    property_row = {
+        "id": "prop-with-missing-agent",
+        "title": "Listing Without Agent Record",
+        "agent_id": "agent-missing",
+    }
+
+    with patch(
+        "src.tools.support.db.get_property_by_id",
+        new=AsyncMock(return_value=property_row),
+    ), patch(
+        "src.tools.support.db.get_agent",
+        new=AsyncMock(return_value=None),
+    ):
+        result = await get_support_contact.ainvoke(payload.model_dump(mode="json"))
+
+    assert result["listing_agent"] == {
+        "status": "agent_profile_not_found",
+        "property_title": "Listing Without Agent Record",
+        "agent_id": "agent-missing",
+    }
