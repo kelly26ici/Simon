@@ -8,7 +8,7 @@ from src.tools.support import get_support_contact, ContactSupportSchema
 @pytest.mark.asyncio
 async def test_get_support_contact_general():
     payload = ContactSupportSchema()
-    result = await get_support_contact(payload)
+    result = await get_support_contact.ainvoke(payload.model_dump(mode="json"))
     assert result["status"] == "success"
     assert result["customer_service_executive"]["name"] == "Simon"
     assert result["customer_service_executive"]["phone"] == "0701454854"
@@ -33,8 +33,59 @@ async def test_get_support_contact_with_property():
     }
     with patch("src.tools.support.db.get_property_by_id", new=AsyncMock(return_value=fake_property)), \
          patch("src.tools.support.db.get_agent", new=AsyncMock(return_value=fake_agent)):
-        result = await get_support_contact(payload)
+        result = await get_support_contact.ainvoke(payload.model_dump(mode="json"))
         assert "listing_agent" in result
+        assert result["listing_agent"]["status"] == "found"
         assert result["listing_agent"]["name"] == "James Maina"
         assert result["listing_agent"]["phone"] == "0711223344"
         assert result["listing_agent"]["email"] == "james@example.com"
+
+
+
+@pytest.mark.asyncio
+async def test_get_support_contact_reports_missing_property():
+    payload = ContactSupportSchema(property_id="missing-property")
+
+    with patch(
+        "src.tools.support.db.get_property_by_id",
+        new=AsyncMock(return_value=None),
+    ):
+        result = await get_support_contact.ainvoke(payload.model_dump(mode="json"))
+
+    assert result["status"] == "success"
+    assert result["property_lookup"] == {
+        "status": "not_found",
+        "property_id": "missing-property",
+    }
+    assert result["customer_service_executive"]["phone"] == "0701454854"
+
+
+@pytest.mark.asyncio
+async def test_get_support_contact_reports_unassigned_property():
+    payload = ContactSupportSchema(property_id="prop-unassigned")
+    property_row = {
+        "id": "prop-unassigned",
+        "title": "Unassigned Listing",
+        "agent_id": None,
+    }
+
+    with patch(
+        "src.tools.support.db.get_property_by_id",
+        new=AsyncMock(return_value=property_row),
+    ):
+        result = await get_support_contact.ainvoke(payload.model_dump(mode="json"))
+
+    assert result["listing_agent"]["status"] == "unassigned"
+    assert result["listing_agent"]["property_title"] == "Unassigned Listing"
+
+
+@pytest.mark.asyncio
+async def test_get_support_contact_surfaces_database_errors():
+    payload = ContactSupportSchema(property_id="prop-456")
+
+    with patch(
+        "src.tools.support.db.get_property_by_id",
+        new=AsyncMock(side_effect=RuntimeError("database unavailable")),
+    ):
+        with pytest.raises(RuntimeError, match="database unavailable"):
+            await get_support_contact.ainvoke(payload.model_dump(mode="json"))
