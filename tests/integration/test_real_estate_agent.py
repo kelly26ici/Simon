@@ -21,7 +21,7 @@ from src.tools.schedule_meeting import (
 from src.tools.finance import MortgageCalculatorSchema, calculate_mortgage
 from src.tools.properties.schemas import GetPropertyDetailsSchema
 from src.tools.properties.tools import get_property_details, search_properties, semantic_search_properties, compare_properties, create_property
-from src.tools.memory.tools import get_customer_preferences, check_payment_history, search_past_conversations, _get_customer_preferences
+from src.tools.memory.tools import save_customer_fact, get_customer_preferences, check_payment_history, search_past_conversations, _get_customer_preferences
 from src.messages.chats.text_handler import _build_customer_context_string
 from src.services.llm import _build_openai_messages
 
@@ -45,7 +45,8 @@ async def test_tool_registry_contains_real_estate_tools():
     assert "cancel_property_viewing" in names
     assert "calculate_mortgage" not in names
     assert isinstance(calculate_mortgage, BaseTool)
-    assert "save_customer_fact" in names
+    assert "save_customer_fact" not in names
+    assert isinstance(save_customer_fact, BaseTool)
     assert "get_customer_preferences" not in names
     assert isinstance(get_customer_preferences, BaseTool)
     assert "check_payment_history" not in names
@@ -72,6 +73,7 @@ async def test_tool_registry_contains_real_estate_tools():
     assert any(tool.name == "semantic_search_properties" for tool in agent_tools)
     assert any(tool.name == "compare_properties" for tool in agent_tools)
     assert any(tool.name == "create_property" for tool in agent_tools)
+    assert any(tool.name == "save_customer_fact" for tool in agent_tools)
     assert any(tool.name == "get_customer_preferences" for tool in agent_tools)
     assert any(tool.name == "check_payment_history" for tool in agent_tools)
     assert any(tool.name == "search_past_conversations" for tool in agent_tools)
