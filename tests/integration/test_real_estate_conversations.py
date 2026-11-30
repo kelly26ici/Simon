@@ -6,6 +6,12 @@ Simulates real customer conversations regarding Nairobi and Kangundo Road proper
 """
 
 import pytest
+from src.configs.settings import SUPABASE_URL, SUPABASE_KEY
+
+requires_supabase = pytest.mark.skipif(
+    not (SUPABASE_URL and SUPABASE_KEY),
+    reason="Live Supabase credentials are not configured",
+)
 from src.tools.properties.schemas import SearchPropertiesSchema, SemanticSearchSchema, ComparePropertiesSchema, GetPropertyDetailsSchema
 from src.tools.properties.tools import search_properties, semantic_search_properties, compare_properties, get_property_details
 from src.tools.finance import MortgageCalculatorSchema, calculate_mortgage
@@ -15,6 +21,7 @@ from src.tools.memory.tools import save_customer_fact, get_customer_preferences
 
 
 @pytest.mark.asyncio
+@requires_supabase
 async def test_customer_asks_for_kangundo_plots():
     """Customer asks: 'Do you have 50x100 plots along Kangundo Road under 2 Million?'"""
     res = await search_properties(SearchPropertiesSchema(
@@ -32,6 +39,7 @@ async def test_customer_asks_for_kangundo_plots():
 
 
 @pytest.mark.asyncio
+@requires_supabase
 async def test_customer_asks_for_kilimani_rentals():
     """Customer asks: 'Show me 2 bedroom apartments for rent in Kilimani under 100k'"""
     res = await search_properties(SearchPropertiesSchema(
@@ -66,6 +74,7 @@ async def test_customer_calculates_mortgage_and_affordability():
 
 
 @pytest.mark.asyncio
+@requires_supabase
 async def test_customer_profile_learning_in_conversation():
     """Customer shares name and preferences during chat."""
     phone = "254711998877"

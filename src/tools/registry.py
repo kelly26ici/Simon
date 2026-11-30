@@ -40,13 +40,7 @@ class ToolRegistry:
         self._tools: dict[str, Tool] = {}
 
     def register(self, name: str, schema: Type[BaseModel], *, strict: bool = False):
-        """
-        Decorator used to register a tool.
-        Example:
-            @registry.register("weather", WeatherSchema)
-            async def weather(payload: WeatherSchema):
-                ...
-        """
+        """Decorator used to register a tool."""
         def decorator(func: Callable[[BaseModel], Awaitable[Any]]):
             if name in self._tools:
                 logger.warning("Attempted to register duplicate tool '{}'.", name)
@@ -78,6 +72,10 @@ class ToolRegistry:
         """Returns the list of registered tool names."""
         return list(self._tools.keys())
 
+    def get_registered_tools(self) -> list[Tool]:
+        """Returns a snapshot of registered tool entries for integration adapters."""
+        return list(self._tools.values())
+
     def get(self, name: str) -> Tool:
         """Returns a registered tool."""
         tool = self._tools.get(name)
@@ -87,11 +85,8 @@ class ToolRegistry:
         return tool
 
     async def execute(self, call_id: str, tool_name: str, raw_arguments: str) -> dict[str, Any]:
-        """
-        Handles a single `function_call` item from a Responses API output,
-        and returns a `function_call_output` item ready to append to input.
-        """
-        tool = self.get(tool_name)  # KeyError bubbles up untouched
+        """Validate arguments, execute a handler and normalize its output."""
+        tool = self.get(tool_name)
 
         try:
             args_dict = json.loads(raw_arguments)
@@ -106,12 +101,6 @@ class ToolRegistry:
             result = await tool.handler(validated_args)
         except Exception as exc:
             logger.exception("Handler for tool '{}' raised an unexpected error.", tool_name)
-            # Surface a legible, actionable cause to the model. The previous generic
-            # message ("Tool 'X' failed during execution.") gave the agent nothing to
-            # act on, so it would retry the same doomed tool in a loop. We keep the
-            # detail short and structured; classify the common infra failure modes so
-            # the agent can tell the customer "the database is unavailable" vs "the
-            # data isn't there" and stop retrying.
             error_cls = type(exc).__name__
             detail = _sanitize(str(exc).strip() or repr(exc))
             cause = self._classify_error(exc)
@@ -127,39 +116,22 @@ class ToolRegistry:
 
     @staticmethod
     def _classify_error(exc: Exception) -> str:
-        """Map an exception to a short, agent-actionable cause label.
-
-        The categories drive `retry_useful`: a transient DNS/connection failure
-        is worth a retry; a missing-table / missing-row error is not, because
-        retrying the exact same call will produce the exact same failure and
-        the agent should stop and inform the customer instead.
-        """
+        """Map exceptions to short, agent-actionable cause labels."""
         name = type(exc).__name__
         msg = str(exc)
 
-        # Supabase/PostgREST schema-cache misses (e.g. PGRST205 'Could not find
-        # the table ... in the schema cache') and similar forced-50 lookups.
         if "PGRST205" in msg or "schema cache" in msg:
             return "database_table_missing"
         if name == "APIError" and "PGRST" in msg:
             return "database_query_rejected"
-
-        # Connectivity / DNS failures (httpx.ConnectError, gaierror, etc.).
         if name in {"ConnectError", "ConnectTimeout", "ReadTimeout", "TimeoutError"}:
             return "database_unreachable"
         if "Name or service not known" in msg or "gaierror" in msg.lower():
             return "database_unreachable"
-
         return "unexpected_error"
 
     @staticmethod
     def _output(call_id: str, result: Any) -> dict[str, Any]:
-        # My tool handlers return plain strings, plain dicts, OR pydantic
-        # models (send_stk_push/check_transaction_status both do) - the
-        # original version here did json.dumps(result) for anything that
-        # wasn't a string, which blows up on a BaseModel instance since
-        # json.dumps has no idea how to serialize it. Every successful
-        # M-Pesa tool call was going to crash on this line.
         if isinstance(result, str):
             output = result
         elif isinstance(result, BaseModel):

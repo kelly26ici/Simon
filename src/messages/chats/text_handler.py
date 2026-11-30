@@ -1,6 +1,7 @@
 # src/messages/chats/text_handler.py
 
 from datetime import datetime, timezone
+from decimal import Decimal, InvalidOperation
 import json
 import re
 from loguru import logger
@@ -15,6 +16,7 @@ from src.services.llm import (
     LLMError,
 )
 from src.services.db import db
+from src.services.agent import is_staff_phone
 
 logger.add("logs/text_handler.log", rotation="100 MB")
 
@@ -22,7 +24,7 @@ logger.add("logs/text_handler.log", rotation="100 MB")
 async def _build_customer_context_string(sender: str) -> str:
     """Builds a contextual profile string for the current user."""
     context_lines = [
-        f"Customer WhatsApp ID / Phone: {sender}",
+        "Customer identity is resolved server-side. Do not ask for or invent the customer phone number.",
         f"Current Timestamp (UTC): {datetime.now(timezone.utc).strftime('%Y-%m-%d %H:%M:%S UTC')}",
     ]
 
@@ -67,6 +69,40 @@ def _extract_retry_after(exc: Exception) -> str | None:
             return f"{minutes} minute{'s' if minutes != 1 else ''}"
         return f"{int(seconds)} seconds"
     return None
+
+
+
+def _explicit_stk_amount(user_text: str) -> int | None:
+    """Return one unambiguous whole-KES amount for an explicit current STK request."""
+    action = re.search(
+        r"\b(send|initiate|trigger|start)\b.{0,50}\b(stk[ -]?push|payment prompt)\b"
+        r"|\b(stk[ -]?push|payment prompt)\b.{0,50}\b(send|initiate|trigger|start)\b",
+        user_text,
+        re.IGNORECASE,
+    )
+    if not action:
+        return None
+
+    amount_pattern = re.compile(
+        r"\b(?:KES|KSHS?)\s*([0-9][0-9,]*)(?:\.([0-9]{1,2}))?"
+        r"|\b([0-9][0-9,]*)(?:\.([0-9]{1,2}))?\s*(?:KES|KSHS?)\b",
+        re.IGNORECASE,
+    )
+    amounts: list[int] = []
+    for match in amount_pattern.finditer(user_text):
+        whole = match.group(1) or match.group(3)
+        fraction = match.group(2) or match.group(4) or "0"
+        try:
+            amount = Decimal(f"{whole.replace(',', '')}.{fraction}")
+        except (InvalidOperation, AttributeError):
+            return None
+        if amount <= 0 or amount != amount.to_integral_value():
+            return None
+        amounts.append(int(amount))
+
+    if not amounts or len(set(amounts)) != 1:
+        return None
+    return amounts[0]
 
 
 def _customer_message_for_llm_error(exc: Exception) -> str:
@@ -128,6 +164,7 @@ async def handle_text(sender: str, msg: dict, phone_number_id: str | None = None
 
     history = await get_history(sender)
     customer_context = await _build_customer_context_string(sender)
+    payment_amount = _explicit_stk_amount(user_text)
 
     try:
         await send_typing_indicator(message_id, phone_number_id=phone_number_id)
@@ -140,7 +177,15 @@ async def handle_text(sender: str, msg: dict, phone_number_id: str | None = None
         )
 
     try:
-        reply = await ask_llm(history, customer_context=customer_context)
+        reply = await ask_llm(
+            history,
+            customer_context=customer_context,
+            customer_phone=sender,
+            channel="whatsapp",
+            actor_role="staff" if is_staff_phone(sender) else "customer",
+            payment_authorized=payment_amount is not None,
+            payment_amount=payment_amount,
+        )
     except (LLMRateLimitError, LLMAuthenticationError, LLMServiceUnavailableError, LLMError) as exc:
         # These are typed, known LLM failures — give the customer a specific message.
         logger.error("LLM error for sender {}: {}: {}", sender, type(exc).__name__, str(exc))

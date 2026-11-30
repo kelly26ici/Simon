@@ -10,7 +10,8 @@ async def test_build_context_with_empty_profile():
     with patch("src.messages.chats.text_handler.db.get_customer_profile", new=AsyncMock(return_value=None)), \
          patch("src.messages.chats.text_handler.db.get_customer_viewings", new=AsyncMock(return_value=[])):
         ctx = await _build_customer_context_string("254700000000")
-        assert "Customer WhatsApp ID / Phone: 254700000000" in ctx
+        assert "Customer identity is resolved server-side" in ctx
+        assert "254700000000" not in ctx
 
 
 @pytest.mark.asyncio

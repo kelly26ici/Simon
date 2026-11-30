@@ -8,7 +8,7 @@ The application combines:
 - Redis for short-lived conversation context and deduplication
 - Supabase/PostgreSQL for durable application data and conversation write-through
 - Qdrant plus Cloudflare Workers AI embeddings for semantic property search
-- An NVIDIA-hosted OpenAI-compatible Chat Completions client with an **auto-shifting model cascade (starting with Step 5 Preview)** and seamless in-flight failover
+- A LangChain `create_agent` customer agent using `ChatNVIDIA` and ordered `ModelFallbackMiddleware` (Step 5 Preview → MiniMax M3.1 Flash → Nemotron 3.5 Lightning)
 - Optional Tavily web search, Groq Whisper transcription, Telegram notifications, and Safaricom Daraja M-Pesa
 
 > This README documents the behavior implemented in the repository. Some entries in the Makefile and some older helper modules are legacy utilities and are not the application entrypoint.
@@ -49,9 +49,10 @@ GET /webhook                    POST /webhook
                   profile and confirmed-viewing context
                                   |
                                   v
-                     OpenAI-compatible Chat Completions
+                    LangChain create_agent
+                      + ModelFallbackMiddleware
                                   |
-                         ToolRegistry tool loop
+                         ToolRegistry adapters
                                   |
                     +-------------+-------------+
                     |             |             |
@@ -83,8 +84,9 @@ GET /webhook                    POST /webhook
 | Interactive handling | [`src/messages/interactions/interactive_handler.py`](src/messages/interactions/interactive_handler.py) | Converts button, list, and flow replies into text conversations |
 | WhatsApp sender | [`src/messages/sender.py`](src/messages/sender.py) | Sends text, typing indicators, CTAs, and quick replies through Meta's Graph API |
 | Formatter | [`src/messages/formatter.py`](src/messages/formatter.py) | Converts model output to readable WhatsApp-safe text and splits long messages |
-| LLM service | [`src/services/llm.py`](src/services/llm.py) | Resolves a provider and runs the Chat Completions tool-calling loop |
-| Tool registry | [`src/tools/registry.py`](src/tools/registry.py) | Declares, validates, executes, serializes, and sanitizes tool calls |
+| LLM service | [`src/services/llm.py`](src/services/llm.py) | Converts application history, invokes the LangChain agent, and returns the legacy output shape |
+| Agent | [`src/services/agent.py`](src/services/agent.py) | Builds `create_agent`, NVIDIA fallback middleware, runtime context, and adapters for the existing tools |
+| Tool registry | [`src/tools/registry.py`](src/tools/registry.py) | Declares, validates, executes, serializes, and sanitizes existing business tools |
 | Database service | [`src/services/db.py`](src/services/db.py) | Wraps Supabase operations for profiles, properties, messages, bookings, and payments |
 | Redis service | [`src/core/redis.py`](src/core/redis.py) | Namespaced Redis store with circuit breaker and in-memory fallback |
 | HTTP clients | [`src/clients/httpx_client.py`](src/clients/httpx_client.py) | Event-loop-scoped shared `httpx.AsyncClient` instances and shutdown handling |
@@ -119,22 +121,22 @@ Outside explicit local-development mode, `META_APP_SECRET` must be set. If it is
 
 ## LLM integration
 
-The active integration uses the OpenAI-compatible **Chat Completions** API through `AsyncOpenAI`. It is not the OpenRouter Responses API.
+The customer-facing assistant runs through LangChain `create_agent`. NVIDIA models use the dedicated `ChatNVIDIA` integration; explicitly configured OpenRouter, Groq, and custom OpenAI-compatible endpoints use `ChatOpenAI`.
 
 `ask_llm()`:
 
 1. Adds the system prompt from [`src/configs/prompts.py`](src/configs/prompts.py).
 2. Adds the current customer profile and confirmed-viewing context when available.
-3. Converts Redis interaction history into Chat Completions messages.
-4. Sends the registered ToolRegistry declarations.
-5. Executes returned tool calls, appends tool results, and continues the loop.
-6. Stops when the model returns normal text or the tool-iteration limit is reached.
+3. Converts persisted conversation history into LangChain messages, retaining Step 5 reasoning metadata on assistant tool-call turns.
+4. Adapts the existing Pydantic ToolRegistry entries into LangChain structured tools without rewriting their handlers.
+5. Runs the customer-facing agent through LangChain `create_agent`, which manages tool calls, tool results, and subsequent model turns.
+6. Applies model-call and tool-call limits to stop runaway agent execution.
 
 Tool failures are classified, sanitized, and returned to the model as structured output where possible. API keys, tokens, passwords, passkeys, and likely secrets are redacted from logs and error details.
 
-### Provider resolution and Model Cascade
+### Provider resolution and model fallback middleware
 
-[`resolve_llm_config()`](src/services/llm.py) resolves configuration in this order:
+[`resolve_llm_config()`](src/services/llm.py) retains the existing provider selection order:
 
 1. An explicit `LLM_BASE_URL` together with `LLM_API_KEY`.
 2. An explicit `LLM_PROVIDER` with the corresponding configured key.
@@ -143,23 +145,27 @@ Tool failures are classified, sanitized, and returned to the model as structured
    - OpenRouter
    - Groq
 
-Poolside is not a supported chat provider or model-cascade source. The NVIDIA cascade uses only NVIDIA model IDs and NVIDIA credentials.
+Poolside is not a supported chat provider. NVIDIA is the default provider and uses only NVIDIA model IDs and NVIDIA credentials.
 
-The NVIDIA integration uses a **three-model cascade** managed by `ModelCascadeManager` in [`src/services/llm.py`](src/services/llm.py). Every candidate is invoked through the NVIDIA Chat Completions endpoint with `NVIDIA_API_KEY`:
+The customer-facing assistant is built with LangChain `create_agent` in [`src/services/agent.py`](src/services/agent.py). For the NVIDIA configuration, `ModelFallbackMiddleware` supplies the following ordered fallback models:
 
-| Rank | Model ID | Role |
+| Priority | Model ID | Role |
 |---|---|---|
-| 1 | `stepfun-ai/step-5-preview` *(Default Primary)* | StepFun reasoning model with function tools and image input |
-| 2 | `minimaxai/minimax-m3.1-flash` | NVIDIA's published MiniMax M3.1 Flash API model ID |
-| 3 | `nvidia/nemotron-3.5-lightning-30b-a3b` | NVIDIA Nemotron 3.5 Lightning |
+| Primary | `stepfun-ai/step-5-preview` | StepFun reasoning model |
+| Fallback 1 | `minimaxai/minimax-m3.1-flash` | NVIDIA-hosted MiniMax M3.1 Flash |
+| Fallback 2 | `nvidia/nemotron-3.5-lightning-30b-a3b` | NVIDIA Nemotron 3.5 Lightning |
+
+If a model call raises an exception, LangChain tries the configured fallback models in order. There is no application-level active-model rotation or cooldown timer: each new agent invocation starts with Step 5 Preview. Model-call and tool-call middleware enforce per-run limits.
 
 **MiniMax deployment note:** NVIDIA lists MiniMax-M3.1-Flash as research-and-development-only. Check the NVIDIA evaluation terms and MiniMax Community License before using this fallback in a commercial production deployment.
 
+The NVIDIA integration uses `ChatNVIDIA` rather than a generic OpenAI-compatible wrapper. Step 5 reasoning metadata remains attached to assistant messages during multi-step tool execution and is not emitted as customer-facing text. The final response strips visible `<think>...</think>` blocks.
 
-#### Key Failover & Auto-Reset Behaviors:
-- **In-Flight Seamless Failover:** If an active model returns an error (429 rate limit, 5xx server error, timeout, or empty response), Simon immediately hands off the request to the next candidate model in the cascade on the same turn. The user never needs to re-type.
-- **1-Hour Auto-Reset Cooldown:** Whenever the model shifts down the cascade, a 1-hour timer (`LLM_RESET_COOLDOWN_SECONDS`, default 3600s) starts. Once 1 hour elapses, the active model automatically shifts back to **`stepfun-ai/step-5-preview`** as the top default.
-- **Reasoning Sanitization:** Models producing `<think>...</think>` chain-of-thought blocks are automatically sanitized so customers receive clean, user-facing text.
+### Tool identity and action authorization
+
+Customer phone numbers are supplied by the WhatsApp request context and injected into the existing Pydantic tool payloads. Phone-number fields are omitted from the tool schemas shown to the model. The web channel has no trusted customer phone by default, so customer-specific tools requiring that identity are unavailable there.
+
+Property creation is restricted to requests carrying a trusted `actor_role="staff"` context. WhatsApp and CLI sender identities are checked against the server-side comma-separated `SIMON_STAFF_PHONE_NUMBERS` allowlist; the model cannot grant itself staff privileges. M-Pesa STK initiation is blocked unless the current inbound WhatsApp message explicitly requests an STK push or payment prompt and includes one unambiguous whole-KES amount. The amount submitted by the model must match it exactly. The web channel cannot initiate payments.
 
 ---
 

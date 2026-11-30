@@ -125,7 +125,13 @@ async def web_chat(
     customer_context = await _build_customer_context_string(session_id)
 
     try:
-        reply = await ask_llm(history, customer_context=customer_context)
+        reply = await ask_llm(
+            history,
+            customer_context=customer_context,
+            customer_phone=None,
+            channel="web",
+            payment_authorized=False,
+        )
     except (LLMRateLimitError, LLMAuthenticationError, LLMServiceUnavailableError, LLMError) as exc:
         logger.error("LLM error for web session {}: {}", session_id, exc)
         raise HTTPException(status_code=503, detail=str(exc))

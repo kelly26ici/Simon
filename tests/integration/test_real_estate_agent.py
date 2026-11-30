@@ -208,7 +208,8 @@ async def test_customer_context_building():
         ])
 
         ctx_str = await _build_customer_context_string("254706716616")
-        assert "254706716616" in ctx_str
+        assert "Customer identity is resolved server-side" in ctx_str
+        assert "254706716616" not in ctx_str
         assert "Rex Kelly" in ctx_str
         assert "KES 20M - 40M" in ctx_str
         assert "Westlands & Kilimani" in ctx_str

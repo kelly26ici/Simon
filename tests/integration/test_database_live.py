@@ -11,6 +11,12 @@ import uuid
 from datetime import datetime, timezone
 
 from src.services.db import db
+from src.configs.settings import SUPABASE_URL, SUPABASE_KEY
+
+pytestmark = pytest.mark.skipif(
+    not (SUPABASE_URL and SUPABASE_KEY),
+    reason="Live Supabase credentials are not configured",
+)
 
 
 @pytest.mark.asyncio
