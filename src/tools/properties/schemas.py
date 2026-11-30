@@ -14,7 +14,7 @@ from __future__ import annotations
 from enum import Enum
 from typing import List, Optional
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 
 # ── Enums ────────────────────────────────────────────────────────────────────
@@ -140,8 +140,17 @@ class GetPropertyDetailsSchema(BaseModel):
 
 	property_id: str = Field(
 		...,
-		description="The unique UUID of the property to retrieve complete details, images, and contact for.",
+		min_length=1,
+		description="The unique property identifier returned by property search.",
 	)
+
+	@field_validator("property_id")
+	@classmethod
+	def normalize_property_id(cls, value: str) -> str:
+		property_id = value.strip()
+		if not property_id:
+			raise ValueError("property_id must not be blank.")
+		return property_id
 
 
 # ── Tool 5: Create / Update Property ─────────────────────────────────────────
