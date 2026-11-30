@@ -6,7 +6,7 @@ from unittest.mock import AsyncMock, patch
 import pytest
 
 from src.tools.properties.schemas import CreatePropertySchema, ListingType, PropertyType
-from src.tools.properties.tools import create_property
+from src.tools.properties.tools import _create_property, _is_staff_actor, create_property
 
 
 def property_payload(**overrides):
@@ -48,7 +48,7 @@ async def test_create_property_success_reports_verified_indexing():
             new=AsyncMock(return_value=True),
         ) as index_property,
     ):
-        result = await create_property(property_payload(price="15000000.10"))
+        result = await _create_property(property_payload(price="15000000.10"))
 
     assert result["status"] == "success"
     assert result["property_id"] == "new-prop-uuid"
@@ -67,7 +67,7 @@ async def test_create_property_database_failure_propagates():
         new=AsyncMock(side_effect=RuntimeError("database unavailable")),
     ):
         with pytest.raises(RuntimeError, match="database unavailable"):
-            await create_property(property_payload())
+            await _create_property(property_payload())
 
 
 @pytest.mark.asyncio
@@ -77,7 +77,7 @@ async def test_create_property_rejects_missing_upsert_row():
         new=AsyncMock(return_value=None),
     ):
         with pytest.raises(RuntimeError, match="did not return the property row"):
-            await create_property(property_payload())
+            await _create_property(property_payload())
 
 
 @pytest.mark.asyncio
@@ -100,7 +100,7 @@ async def test_create_property_requires_saved_agent_row():
         ) as upsert_property,
     ):
         with pytest.raises(RuntimeError, match="listing-agent record"):
-            await create_property(payload)
+            await _create_property(payload)
 
     upsert_property.assert_not_awaited()
 
@@ -125,7 +125,7 @@ async def test_create_property_reports_image_failure_as_partial_success():
             new=AsyncMock(return_value=True),
         ),
     ):
-        result = await create_property(payload)
+        result = await _create_property(payload)
 
     assert result["status"] == "partial_success"
     assert result["property_id"] == "new-prop-uuid"
@@ -148,7 +148,7 @@ async def test_create_property_reports_partial_success_when_indexing_fails():
             new=AsyncMock(return_value=False),
         ),
     ):
-        result = await create_property(property_payload())
+        result = await _create_property(property_payload())
 
     assert result["status"] == "partial_success"
     assert result["property_id"] == "new-prop-uuid"
@@ -161,3 +161,19 @@ async def test_create_property_reports_partial_success_when_indexing_fails():
 async def test_create_property_rejects_invalid_listing_input():
     with pytest.raises(Exception):
         property_payload(price=-100)
+
+
+def test_create_property_staff_authorization_uses_runtime_context():
+    assert _is_staff_actor({"actor_role": "staff"}) is True
+    assert _is_staff_actor({"actor_role": "customer"}) is False
+    assert _is_staff_actor({}) is False
+    assert _is_staff_actor(None) is False
+
+
+def test_create_property_is_native_tool_with_no_model_supplied_actor_role():
+    from langchain_core.tools import BaseTool
+
+    assert isinstance(create_property, BaseTool)
+    assert "runtime" not in create_property.args_schema.model_fields
+    assert "actor_role" not in create_property.args_schema.model_fields
+    assert "title" in create_property.args_schema.model_fields

@@ -181,7 +181,7 @@ Legacy registry-backed tools are imported for side-effect registration in [`src/
 | `semantic_search_properties` | Native LangChain tool using Cloudflare embeddings and Qdrant; Pydantic-validated results and decimal-safe prices, with optional structured filters; provider and vector-store failures surface as tool errors |
 | `get_property_details` | Native LangChain read-only tool returning validated property details, decimal-safe prices, and an explicit listing-agent status |
 | `compare_properties` | Native LangChain tool with Pydantic-validated listing records and outcomes, Decimal-safe prices and price-per-square-metre calculations, family fit, amenity overlap, and explicit missing IDs |
-| `create_property` | Staff-only listing write; reports `success` or `partial_success` with explicit image-gallery and Qdrant indexing status instead of claiming a failed index is searchable |
+| `create_property` | Native LangChain staff-only listing write; reads authorization from trusted `ToolRuntime.context` and reports `success` or `partial_success` with explicit image-gallery and Qdrant indexing status |
 
 Supported property types include `house`, `apartment`, `land`, `commercial`, `townhouse`, `villa`, `cottage`, `penthouse`, and `studio`. Supported listing types are `sale` and `rent`.
 

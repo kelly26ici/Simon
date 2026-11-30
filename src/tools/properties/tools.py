@@ -2,8 +2,8 @@
 Agent-facing property tools for the LangChain agent.
 
 Structured property search, semantic property search, property details, and property
-comparison are native LangChain tools with Pydantic-validated inputs, database records,
-and structured output. Listing-write functions still use the transitional ToolRegistry adapter.
+comparison and staff-only listing creation are native LangChain tools with Pydantic-validated
+inputs, database records, and structured output. Other sensitive write tools remain on the transitional adapter.
 
 Data-model notes (Property254-compatible, see SQl/schema.sql):
     * Listing agent lives in the normalized `agents` table, referenced by
@@ -19,11 +19,11 @@ from __future__ import annotations
 from decimal import Decimal, ROUND_HALF_UP
 from typing import Any, Dict, List, Literal
 
+from langchain.tools import ToolRuntime
 from langchain_core.tools import tool
 from loguru import logger
 from pydantic import BaseModel, ConfigDict, Field
 
-from src.tools.registry import registry
 from src.tools.properties.schemas import (
 	SearchPropertiesSchema,
 	SemanticSearchSchema,
@@ -922,8 +922,7 @@ async def compare_properties(property_ids: List[str]) -> Dict[str, Any]:
 # Tool 5: Create / Update Property
 # ═══════════════════════════════════════════════════════════════════════════════
 
-@registry.register("create_property", CreatePropertySchema)
-async def create_property(payload: CreatePropertySchema) -> Dict[str, Any]:
+async def _create_property(payload: CreatePropertySchema) -> Dict[str, Any]:
 	"""
 	Create or update a property listing in the database. Image attachment and
 	Qdrant indexing are reported separately so a partial result is never described
@@ -1010,3 +1009,27 @@ async def create_property(payload: CreatePropertySchema) -> Dict[str, Any]:
 			else f"Property '{prop_data['title']}' was saved, but some follow-up work did not complete."
 		),
 	}
+
+
+def _is_staff_actor(context: Any) -> bool:
+	"""Return whether trusted runtime context authorizes staff listing writes."""
+	return isinstance(context, dict) and context.get("actor_role") == "staff"
+
+
+@tool(args_schema=CreatePropertySchema)
+async def create_property(runtime: ToolRuntime, **kwargs: Any) -> Dict[str, Any]:
+	"""
+	Create or update a property listing. This tool is available only to authenticated
+	staff. Authorization is read from trusted runtime context, never from model input.
+	"""
+	context = runtime.context or {}
+	if not _is_staff_actor(context):
+		logger.warning("Rejected create_property call without staff runtime authorization.")
+		return {
+			"error": "Property creation is restricted to authenticated staff.",
+			"error_type": "forbidden",
+			"retry_useful": False,
+		}
+
+	payload = CreatePropertySchema.model_validate(kwargs)
+	return await _create_property(payload)
