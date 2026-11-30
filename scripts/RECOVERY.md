@@ -81,10 +81,9 @@ Then send the bot a message that triggers a search, e.g.
 
 ## What is NOT a database problem
 
-These tools worked throughout the outage and don't touch Supabase:
+These external providers remain independently configured:
 
 - `web_search`   (Tavily)
-- `send_stk_push`, `check_transaction_status`   (Safaricom M-Pesa)
+- `send_stk_push`, `check_transaction_status`   (Safaricom Daraja; durable transaction ownership and status are stored in Supabase, with Redis used as a temporary cache)
 
-If only those fail while the DB tools work, look at `TAVILY_API_KEY` /
-M-Pesa credentials, not Supabase.
+A Supabase outage can prevent transaction persistence or ownership verification even when Daraja accepts the STK request. Check both database health and M-Pesa credentials before attempting any new payment prompt.
