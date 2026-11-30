@@ -68,3 +68,19 @@ class SearchPastConversationsInput(BaseModel):
 
     limit: int = Field(default=20, ge=1, le=100, description="Maximum number of messages to return (1-100)")
     offset: int = Field(default=0, ge=0, description="Number of newest messages to skip")
+
+
+class SaveCustomerFactInput(BaseModel):
+    """Model-visible fields for saving a fact; customer identity comes from runtime context."""
+
+    field: Optional[str] = Field(
+        default=None,
+        description=(
+            "The profile field to update (snake_case). Suggested fields: "
+            "preferred_name, budget_range, preferred_area — but any descriptive "
+            "snake_case field is accepted."
+        ),
+    )
+    value: Optional[str] = Field(default=None, description="The value to save for this field")
+    fact_key: Optional[str] = Field(default=None, description="Alternative key name for field")
+    fact_value: Optional[str] = Field(default=None, description="Alternative value name for value")
