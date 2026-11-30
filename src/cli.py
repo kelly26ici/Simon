@@ -85,15 +85,17 @@ async def cmd_seed():
         try:
             row, images, agent = split_property_relations(prop)
             if agent:
-                arow = await db.upsert_agent(agent)
-                if arow:
-                    row["agent_id"] = str(arow["id"])
-            res = await db.upsert_property(row, on_conflict=fingerprint)
-            if res:
-                saved += 1
-                print(f"  + {prop['title']}")
-                if images and res.get("id"):
-                    await db.add_property_images(str(res["id"]), images)
+                agent_row = await db.upsert_agent(agent)
+                row["agent_id"] = str(agent_row["id"])
+            saved_row = await db.upsert_property(row, on_conflict=fingerprint)
+            saved += 1
+            print(f"  + {prop['title']}")
+            if images:
+                attached_images = await db.add_property_images(str(saved_row["id"]), images)
+                if len(attached_images) != len(images):
+                    raise RuntimeError(
+                        f"Expected {len(images)} property images to be saved, got {len(attached_images)}."
+                    )
         except Exception:
             logger.exception("Failed to seed: {}", prop.get("title"))
     print(f"\nSaved {saved} properties in Supabase.")
