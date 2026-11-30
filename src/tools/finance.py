@@ -4,11 +4,11 @@ Real Estate Financial & Mortgage Calculation Tools.
 
 from __future__ import annotations
 
-from typing import Any, Dict, Optional
-from pydantic import BaseModel, Field
-from loguru import logger
+from typing import Any
 
-from src.tools.registry import registry
+from langchain_core.tools import tool
+from loguru import logger
+from pydantic import BaseModel, Field
 
 
 class MortgageCalculatorSchema(BaseModel):
@@ -39,25 +39,8 @@ class MortgageCalculatorSchema(BaseModel):
     )
 
 
-@registry.register("calculate_mortgage", MortgageCalculatorSchema)
-async def calculate_mortgage(payload: MortgageCalculatorSchema) -> Dict[str, Any]:
-    """
-    Calculate estimated mortgage repayments, required down payment, statutory acquisition
-    costs, and minimum monthly income criteria for buying real estate in Kenya.
-
-    Use this tool ONLY when:
-    - The customer explicitly asks for a mortgage breakdown, loan repayment calculation,
-      or specific financing estimate (e.g. "What are the monthly loan repayments?", "Calculate mortgage with 10% down").
-    - Do NOT call this tool proactively or offer unsolicited mortgage advice during casual property discovery.
-
-    Returns:
-    - Monthly mortgage payment (KES)
-    - Total down payment amount (KES)
-    - Total loan principal (KES)
-    - Total interest paid over loan life (KES)
-    - Estimated Kenyan statutory acquisition costs (4% Stamp Duty, ~1.5% Legal fees, ~0.25% Valuation)
-    - Recommended minimum monthly household income
-    """
+def _calculate_mortgage(payload: MortgageCalculatorSchema) -> dict[str, Any]:
+    """Calculate a mortgage breakdown from validated, typed input."""
     price = payload.property_price
     down_pct = payload.down_payment_percentage / 100.0
     down_payment = round(price * down_pct, 2)
@@ -125,3 +108,36 @@ async def calculate_mortgage(payload: MortgageCalculatorSchema) -> Dict[str, Any
             "guideline": "Banks typically require monthly mortgage installments to not exceed 33% of gross monthly income.",
         },
     }
+
+
+@tool(args_schema=MortgageCalculatorSchema)
+async def calculate_mortgage(
+    property_price: float,
+    down_payment_percentage: float = 20.0,
+    interest_rate_annual: float = 13.5,
+    loan_term_years: int = 20,
+) -> dict[str, Any]:
+    """
+    Calculate estimated mortgage repayments, required down payment, statutory acquisition
+    costs, and minimum monthly income criteria for buying real estate in Kenya.
+
+    Use this tool ONLY when:
+    - The customer explicitly asks for a mortgage breakdown, loan repayment calculation,
+      or specific financing estimate (e.g. "What are the monthly loan repayments?", "Calculate mortgage with 10% down").
+    - Do NOT call this tool proactively or offer unsolicited mortgage advice during casual property discovery.
+
+    Returns:
+    - Monthly mortgage payment (KES)
+    - Total down payment amount (KES)
+    - Total loan principal (KES)
+    - Total interest paid over loan life (KES)
+    - Estimated Kenyan statutory acquisition costs (4% Stamp Duty, ~1.5% Legal fees, ~0.25% Valuation)
+    - Recommended minimum monthly household income
+    """
+    payload = MortgageCalculatorSchema(
+        property_price=property_price,
+        down_payment_percentage=down_payment_percentage,
+        interest_rate_annual=interest_rate_annual,
+        loan_term_years=loan_term_years,
+    )
+    return _calculate_mortgage(payload)
