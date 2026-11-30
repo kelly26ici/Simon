@@ -220,7 +220,7 @@ Mortgage calculations are intentionally restricted to explicit customer requests
 
 | Tool | Purpose |
 |---|---|
-| `send_stk_push` | Starts a Safaricom Daraja STK Push and records the pending transaction in Redis |
+| `send_stk_push` | Starts a Safaricom Daraja STK Push, persists the transaction in Supabase without overwriting an early terminal callback, and reports persistence degradation explicitly |
 | `check_transaction_status` | Queries or resolves an STK transaction and reports `pending`, `success`, `failed`, or `cancelled` |
 
 The internal Daraja client is not exposed directly to the LLM. The LLM sees only the validated Pydantic tool wrappers.
