@@ -925,9 +925,9 @@ async def compare_properties(property_ids: List[str]) -> Dict[str, Any]:
 @registry.register("create_property", CreatePropertySchema)
 async def create_property(payload: CreatePropertySchema) -> Dict[str, Any]:
 	"""
-	Create or update a property listing in the database. The listing is then
-	immediately indexed in Qdrant so it appears in both structured and
-	semantic searches.
+	Create or update a property listing in the database. Image attachment and
+	Qdrant indexing are reported separately so a partial result is never described
+	as fully searchable.
 
 	The listing agent (if provided via the ``agent`` object or ``agent_id``)
 	is find-or-created in the normalized ``agents`` table and linked by
@@ -938,7 +938,7 @@ async def create_property(payload: CreatePropertySchema) -> Dict[str, Any]:
 	be added to the live listings — e.g. a new home for sale, a rental
 	available for rent, or updating an existing listing's price/amenities.
 
-	Returns the new property's UUID and a success confirmation.
+	Returns the new property's UUID and either a full-success or partial-success outcome.
 	"""
 	# mode="json" serializes enum values (PropertyType/ListingType/PricePeriod)
 	# to their string values so the Supabase client inserts valid enum text.
