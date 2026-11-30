@@ -42,6 +42,7 @@ async def test_schedule_property_viewing_success():
         res = await schedule_property_viewing(payload)
         assert res["status"] == "confirmed"
         assert res["booking_id"] == "view_abc123"
+        assert "customer_phone" not in res
         assert res["profile_update_status"] == "updated"
         assert res["warnings"] == []
 
