@@ -1,5 +1,6 @@
 """Tests for create_property tool in src/tools/properties/tools.py."""
 
+from decimal import Decimal
 from unittest.mock import AsyncMock, patch
 
 import pytest
@@ -19,6 +20,12 @@ def property_payload(**overrides):
     }
     values.update(overrides)
     return CreatePropertySchema(**values)
+
+
+def test_create_property_schema_preserves_decimal_price():
+    payload = property_payload(price="15000000.10")
+    assert payload.price == Decimal("15000000.10")
+    assert payload.model_dump(mode="json")["price"] == "15000000.10"
 
 
 @pytest.mark.asyncio
