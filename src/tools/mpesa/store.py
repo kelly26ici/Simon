@@ -1,9 +1,8 @@
 """
-Maps CheckoutRequestID → transaction state, so the async callback from
-Daraja can be matched back to the right conversation.
-
-Backed by Redis (with in-memory fallback) so state survives restarts and
-works across multiple Render workers.
+Maps CheckoutRequestID → short-lived transaction cache for immediate
+callback correlation. Supabase is the durable source of truth. Redis is shared
+between workers when available; the in-memory fallback is process-local only
+and is never treated as durable transaction storage.
 """
 
 from __future__ import annotations
