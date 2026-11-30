@@ -16,3 +16,4 @@ async def test_semantic_search_properties_returns_results():
         res = await semantic_search_properties(payload)
         assert res["total"] == 1
         assert res["results"][0]["id"] == "prop_v1"
+        assert res["results"][0]["price"] == "45000000"
