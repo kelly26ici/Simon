@@ -25,8 +25,8 @@ async def save_customer_fact(payload: SaveCustomerFactSchema) -> dict:
     """
     field_name, field_val = payload.get_field_and_value()
     await db.upsert_customer_profile(payload.phone_number, {field_name: field_val})
-    logger.success("Customer fact saved | phone={} field='{}'", payload.phone_number, field_name)
-    return {"status": "success", "message": f"Saved {field_name} for {payload.phone_number}"}
+    logger.success("Customer fact saved | field='{}'", field_name)
+    return {"status": "success", "message": f"Saved {field_name}."}
 
 
 async def _get_customer_preferences(phone_number: str) -> dict:
@@ -73,16 +73,12 @@ async def update_conversation_summary(payload: UpdateConversationSummarySchema) 
     The summary is persisted in the database in real time and is used when
     notify_owner is called to brief the owner on the lead.
     """
-    ok = await db.upsert_conversation_summary(payload.phone_number, payload.summary)
-    if ok:
-        logger.success(
-            "Conversation summary updated | phone={} summary_len={}",
-            payload.phone_number,
-            len(payload.summary),
-        )
-        return {"status": "success", "message": "Conversation summary updated."}
-    logger.error("Failed to persist conversation summary for {}", payload.phone_number)
-    return {"status": "error", "message": "Could not save the summary. Database may be unavailable."}
+    await db.upsert_conversation_summary(payload.phone_number, payload.summary)
+    logger.success(
+        "Conversation summary updated | summary_len={}",
+        len(payload.summary),
+    )
+    return {"status": "success", "message": "Conversation summary updated."}
 
 
 @registry.register("notify_owner", NotifyOwnerSchema)
@@ -102,8 +98,13 @@ async def notify_owner(payload: NotifyOwnerSchema) -> dict:
     """
     from src.services.telegram import send_telegram_message
 
-    # Fetch the latest summary to enrich the notification
-    summary = await db.get_conversation_summary(payload.phone_number) or ""
+    # Summary is optional enrichment. A read failure must not suppress the
+    # requested owner notification.
+    try:
+        summary = await db.get_conversation_summary(payload.phone_number) or ""
+    except Exception:
+        logger.exception("Owner notification summary enrichment failed.")
+        summary = ""
 
     lines = [
         "🏠 *New Lead / Customer Update*",
@@ -124,8 +125,7 @@ async def notify_owner(payload: NotifyOwnerSchema) -> dict:
     ok = await send_telegram_message(full_text)
     if ok:
         logger.success(
-            "Owner notified via Telegram | phone={} message_len={}",
-            payload.phone_number,
+            "Owner notified via Telegram | message_len={}",
             len(full_text),
         )
         return {
@@ -134,8 +134,7 @@ async def notify_owner(payload: NotifyOwnerSchema) -> dict:
         }
 
     logger.warning(
-        "Telegram notification failed for phone={} — check TELEGRAM_BOT_TOKEN and owner /start",
-        payload.phone_number,
+        "Telegram notification failed — check TELEGRAM_BOT_TOKEN and owner /start",
     )
     return {
         "status": "failed",

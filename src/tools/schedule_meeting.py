@@ -93,8 +93,7 @@ async def schedule_property_viewing(payload: ScheduleViewingSchema) -> Dict[str,
     summary including assigned agent details and meeting location.
     """
     logger.info(
-        "Scheduling viewing for phone {} on property {}",
-        payload.customer_phone,
+        "Scheduling viewing | property_id={}",
         payload.property_id,
     )
 
@@ -112,12 +111,21 @@ async def schedule_property_viewing(payload: ScheduleViewingSchema) -> Dict[str,
         notes=payload.notes,
     )
 
-    # Update customer profile with preferred name if supplied
+    profile_update_status = "not_requested"
+    warnings: list[str] = []
     if payload.customer_name:
-        await db.upsert_customer_profile(
-            payload.customer_phone,
-            {"preferred_name": payload.customer_name},
-        )
+        try:
+            await db.upsert_customer_profile(
+                payload.customer_phone,
+                {"preferred_name": payload.customer_name},
+            )
+            profile_update_status = "updated"
+        except Exception:
+            # The viewing row is already saved. Do not turn optional profile
+            # enrichment failure into a failed booking response.
+            logger.exception("Viewing booked, but preferred-name profile update failed.")
+            profile_update_status = "failed"
+            warnings.append("The viewing was booked, but the preferred name was not saved to the customer profile.")
 
     if prop:
         agent = None
@@ -135,20 +143,20 @@ async def schedule_property_viewing(payload: ScheduleViewingSchema) -> Dict[str,
 
     booking_id = viewing.get("id")
     logger.success(
-        "Viewing successfully scheduled | booking_id={} customer={} property={}",
+        "Viewing successfully scheduled | booking_id={} property_id={}",
         booking_id,
-        payload.customer_phone,
         payload.property_id,
     )
 
     return {
         "status": "confirmed",
         "booking_id": booking_id,
+        "profile_update_status": profile_update_status,
+        "warnings": warnings,
         "property_title": prop_title,
         "location": location,
         "viewing_time": payload.preferred_date_time,
         "duration_minutes": payload.duration_minutes,
-        "customer_phone": payload.customer_phone,
         "customer_name": payload.customer_name,
         "assigned_agent": {
             "name": name,

@@ -314,9 +314,9 @@ The database is PostgreSQL on Supabase. These are the **ten tables** that exist:
 | `agents` | Normalized listing-agent / agency profiles. | ✅ On submit (find-or-create) |
 | `property_images` | Ordered image gallery per property (featured first). | ✅ On submit |
 | `property_inquiries` | "Contact us" leads / inquiries. | ✅ When a visitor inquires |
-| `customer_profiles` | Visitor/customer preferences + free-form metadata (JSONB). | 🔄 Via chat memory |
+| `customer_profiles` | Visitor/customer preferences + free-form metadata (JSONB). Profile writes require a confirmed Supabase row. | 🔄 Via chat memory |
 | `conversation_messages` | Full chat history (web + WhatsApp); idempotent via `wamid`. | 🔄 Chat widget |
-| `conversation_summaries` | Rolling conversation summaries per customer. | 🔄 Via chat |
+| `conversation_summaries` | Authoritative rolling summary per customer; the profile metadata copy is a redundant best-effort backup. | 🔄 Via chat |
 | `scheduled_viewings` | Booked viewing appointments (status: confirmed/rescheduled/cancelled/completed). | 🔄 Via chat (bookings) |
 | `mpesa_transactions` | M-Pesa payment records. | — |
 | `bot_settings` | System settings, e.g. the owner's Telegram chat ID. | — |

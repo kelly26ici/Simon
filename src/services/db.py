@@ -43,31 +43,52 @@ class DatabaseClient:
             logger.exception("Failed to fetch customer profile.")
             raise
 
-    async def upsert_customer_profile(self, whatsapp_id: str, data: Dict[str, Any]) -> Optional[Dict[str, Any]]:
-        """Upsert customer profile facts. Real columns are placed top-level,
-        dynamic facts are merged into the JSONB metadata column."""
+    async def upsert_customer_profile(self, whatsapp_id: str, data: Dict[str, Any]) -> Dict[str, Any]:
+        """Persist customer profile facts or raise when the write cannot be confirmed."""
         if not self.client:
-            return None
+            raise RuntimeError("Supabase client is not configured; cannot save a customer profile.")
+        if not whatsapp_id or not whatsapp_id.strip():
+            raise ValueError("whatsapp_id must not be empty.")
+        whatsapp_id = whatsapp_id.strip()
+        if not data:
+            raise ValueError("Customer profile update must contain at least one field.")
 
-        known = {k: v for k, v in data.items() if k in self._CUSTOMER_PROFILE_COLUMNS}
-        unknown = {k: v for k, v in data.items() if k not in self._CUSTOMER_PROFILE_COLUMNS}
-
+        known = {
+            key: value
+            for key, value in data.items()
+            if key in self._CUSTOMER_PROFILE_COLUMNS
+        }
+        unknown = {
+            key: value
+            for key, value in data.items()
+            if key not in self._CUSTOMER_PROFILE_COLUMNS
+        }
         payload: Dict[str, Any] = {"whatsapp_id": whatsapp_id, **known}
 
         if unknown:
             existing = await self.get_customer_profile(whatsapp_id) or {}
-            merged = {**(existing.get("metadata") or {}), **unknown}
-            payload["metadata"] = merged
+            existing_metadata = existing.get("metadata") or {}
+            if not isinstance(existing_metadata, dict):
+                raise TypeError("Existing customer profile metadata must be a JSON object.")
+            payload["metadata"] = {**existing_metadata, **unknown}
 
         def _upsert():
-            response = self.client.table("customer_profiles").upsert(payload).execute()
-            return response.data[0] if response.data else payload
+            response = (
+                self.client.table("customer_profiles")
+                .upsert(payload)
+                .select("*")
+                .execute()
+            )
+            rows = response.data or []
+            if not rows:
+                raise RuntimeError("Supabase customer profile upsert returned no row.")
+            return rows[0]
 
         try:
             return await self._run_sync(_upsert)
-        except Exception as exc:
-            logger.exception("Failed to upsert customer profile for {}: {}", whatsapp_id, exc)
-            return None
+        except Exception:
+            logger.exception("Failed to persist customer profile.")
+            raise
 
     # ═══════════════════════════════════════════════════════════════════════════
     # Conversation Summaries
@@ -79,40 +100,49 @@ class DatabaseClient:
         summary: str,
         metadata: Optional[Dict[str, Any]] = None,
     ) -> bool:
-        """Persists the live conversation summary for a customer to the database,
-        with fallback to customer_profiles metadata and memory cache."""
-        # 1. Update customer profile metadata as redundant backup
+        """Persist the authoritative conversation summary; profile metadata is a best-effort backup."""
+        if not self.client:
+            raise RuntimeError("Supabase client is not configured; cannot save a conversation summary.")
+        if not whatsapp_id or not whatsapp_id.strip():
+            raise ValueError("whatsapp_id must not be empty.")
+        whatsapp_id = whatsapp_id.strip()
+        if not summary or not summary.strip():
+            raise ValueError("Conversation summary must not be empty.")
+
+        payload = {
+            "whatsapp_id": whatsapp_id,
+            "summary": summary,
+            "metadata": metadata or {},
+        }
+
+        def _upsert():
+            response = (
+                self.client.table("conversation_summaries")
+                .upsert(payload)
+                .select("whatsapp_id, summary")
+                .execute()
+            )
+            rows = response.data or []
+            if not rows:
+                raise RuntimeError("Supabase conversation summary upsert returned no row.")
+            return rows[0]
+
+        try:
+            await self._run_sync(_upsert)
+        except Exception:
+            logger.exception("Failed to persist authoritative conversation summary.")
+            raise
+
+        # The dedicated summary row is already durable. Keep the profile copy as a
+        # secondary recovery source, but never report failure for this backup alone.
         try:
             await self.upsert_customer_profile(
                 whatsapp_id,
                 {"conversation_summary": summary},
             )
-        except Exception as exc:
-            logger.debug("Redundant profile summary sync failed: {}", exc)
+        except Exception:
+            logger.exception("Conversation summary persisted, but profile metadata backup failed.")
 
-        # 2. Persist in conversation_summaries table if Supabase client available
-        if self.client:
-            payload = {
-                "whatsapp_id": whatsapp_id,
-                "summary": summary,
-                "metadata": metadata or {},
-            }
-            def _upsert():
-                try:
-                    self.client.table("conversation_summaries").upsert(payload).execute()
-                    return True
-                except Exception as exc:
-                    logger.warning("conversation_summaries table upsert failed: {}", exc)
-                    return False
-
-            try:
-                ok = await self._run_sync(_upsert)
-                if ok:
-                    return True
-            except Exception as exc:
-                logger.warning("Could not execute conversation_summaries upsert: {}", exc)
-
-        # If table is missing or DB temporarily unreachable, profile/memory update succeeded
         return True
 
     async def get_conversation_summary(self, whatsapp_id: str) -> Optional[str]:

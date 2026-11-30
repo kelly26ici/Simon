@@ -198,10 +198,10 @@ Supported property types include `house`, `apartment`, `land`, `commercial`, `to
 
 | Tool | Purpose |
 |---|---|
-| `save_customer_fact` | Saves a named fact such as a preferred name, budget, area, bedroom requirement, or move-in constraint |
+| `save_customer_fact` | Persists a named customer fact; the tool only reports success after the Supabase profile upsert returns a saved row |
 | `get_customer_preferences` | Native LangChain read tool; retrieves the active customer's profile using trusted runtime identity |
-| `update_conversation_summary` | Replaces the current full conversation summary in Supabase |
-| `notify_owner` | Sends a Telegram alert enriched with the latest conversation summary |
+| `update_conversation_summary` | Persists the authoritative `conversation_summaries` row; the customer-profile metadata copy is a secondary best-effort backup |
+| `notify_owner` | Sends a Telegram alert; latest-summary enrichment is best-effort and does not suppress the notification if the summary store is unavailable |
 | `check_payment_history` | Native LangChain read tool; checks the active customer's successful M-Pesa history using trusted runtime identity |
 | `search_past_conversations` | Native LangChain read tool; retrieves bounded history for the active customer using trusted runtime identity |
 
