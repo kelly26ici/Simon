@@ -39,6 +39,9 @@ LLM_API_KEY = os.getenv("LLM_API_KEY", "")
 LLM_MODEL = os.getenv("LLM_MODEL", "")
 LLM_TEMPERATURE = os.getenv("LLM_TEMPERATURE", "0.7")
 
+# Comma-separated trusted WhatsApp/CLI senders allowed to manage property listings.
+SIMON_STAFF_PHONE_NUMBERS = os.getenv("SIMON_STAFF_PHONE_NUMBERS", "")
+
 #======================================================
 #                    WHATSAPP
 #======================================================
