@@ -1035,32 +1035,61 @@ class DatabaseClient:
     # M-Pesa Transactions
     # ═══════════════════════════════════════════════════════════════════════════
 
-    async def save_mpesa_transaction(self, checkout_request_id: str, data: Dict[str, Any]) -> None:
+    async def save_mpesa_transaction(
+        self,
+        checkout_request_id: str,
+        data: Dict[str, Any],
+    ) -> Dict[str, Any]:
+        """Persist an M-Pesa transaction and return its confirmed durable row."""
         if not self.client:
-            return
-        payload = {"checkout_request_id": checkout_request_id, **data}
+            raise RuntimeError("Supabase client is not configured; cannot save an M-Pesa transaction.")
+        if not checkout_request_id or not checkout_request_id.strip():
+            raise ValueError("checkout_request_id must not be empty.")
+        if "checkout_request_id" in data and data["checkout_request_id"] != checkout_request_id:
+            raise ValueError("Transaction payload checkout_request_id does not match the target record.")
+
+        payload = {"checkout_request_id": checkout_request_id.strip(), **data}
 
         def _save():
-            self.client.table("mpesa_transactions").upsert(payload).execute()
+            response = (
+                self.client.table("mpesa_transactions")
+                .upsert(payload)
+                .select("*")
+                .execute()
+            )
+            rows = response.data or []
+            if not rows:
+                raise RuntimeError("Supabase M-Pesa transaction upsert returned no row.")
+            return rows[0]
 
         try:
-            await self._run_sync(_save)
-        except Exception as exc:
-            logger.exception("Failed to save M-Pesa transaction {}: {}", checkout_request_id, exc)
+            return await self._run_sync(_save)
+        except Exception:
+            logger.exception("Failed to persist M-Pesa transaction.")
+            raise
 
     async def get_mpesa_transaction(self, checkout_request_id: str) -> Optional[Dict[str, Any]]:
+        """Fetch a transaction; return None only when a successful query finds no row."""
         if not self.client:
-            return None
+            raise RuntimeError("Supabase client is not configured; cannot fetch an M-Pesa transaction.")
+        if not checkout_request_id or not checkout_request_id.strip():
+            raise ValueError("checkout_request_id must not be empty.")
 
         def _get():
-            response = self.client.table("mpesa_transactions").select("*").eq("checkout_request_id", checkout_request_id).execute()
-            return response.data[0] if response.data else None
+            response = (
+                self.client.table("mpesa_transactions")
+                .select("*")
+                .eq("checkout_request_id", checkout_request_id.strip())
+                .maybe_single()
+                .execute()
+            )
+            return response.data
 
         try:
             return await self._run_sync(_get)
-        except Exception as exc:
-            logger.warning("Error fetching M-Pesa transaction {}: {}", checkout_request_id, exc)
-            return None
+        except Exception:
+            logger.exception("Failed to fetch M-Pesa transaction.")
+            raise
 
     async def check_payment_history(self, phone_number: str) -> bool:
         """Return whether a customer has a successful payment; query failures raise."""
