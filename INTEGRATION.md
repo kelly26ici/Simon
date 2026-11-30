@@ -1,4 +1,7 @@
 # Website Integration Reference (Technical)
+- The response includes `index_status`, `images_attached`, and `warnings`.
+  A saved row with a failed gallery or Qdrant follow-up is returned as
+  `created_with_warnings`, not represented as fully searchable.
 
 > 👋 This is the **technical reference** for connecting an external website to
 > **Simon agent**. For the plain-language, vibe-coder-friendly walkthrough (the
@@ -107,7 +110,7 @@ curl -X POST "https://samantha-nrev.onrender.com/api/properties/" \
 - `property_type` — one of: `house`, `apartment`, `land`, `commercial`,
   `townhouse`, `villa`, `cottage`, `penthouse`, `studio`
 - `listing_type` — `sale` or `rent`
-- `price` (number, > 0)
+- `price` (positive decimal amount in KES; decimal precision is preserved when persisted)
 - `location` (string, ≥2 chars)
 
 **Optional — core fields:**
