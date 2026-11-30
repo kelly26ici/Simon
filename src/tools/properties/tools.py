@@ -934,9 +934,10 @@ async def create_property(payload: CreatePropertySchema) -> Dict[str, Any]:
 	``agent_id``; the image gallery is stored in the ordered ``property_images``
 	table.
 
-	Use this tool when a customer or agent provides property details that should
-	be added to the live listings — e.g. a new home for sale, a rental
-	available for rent, or updating an existing listing's price/amenities.
+	Use this tool only for an authenticated staff member adding or updating
+	a live listing — e.g. a new home for sale, a rental available for rent, or
+	an existing listing's price/amenities. Customer requests cannot authorize
+	property writes by themselves.
 
 	Returns the new property's UUID and either a full-success or partial-success outcome.
 	"""
