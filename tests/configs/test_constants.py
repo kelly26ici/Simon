@@ -1,48 +1,28 @@
 """Tests for src/configs/constants.py."""
 
 from src.configs.constants import (
-    GROQ_MODEL,
-    GROQ_FALLBACK_MODEL,
-    OPENROUTER_MODEL,
-    NVIDIA_MODEL,
-    DEFAULT_POOLSIDE_MODEL,
-    GEMINI_MODEL,
+    GROQ_MODEL, GROQ_FALLBACK_MODEL, OPENROUTER_MODEL,
+    NVIDIA_MODEL, DEFAULT_NVIDIA_MODEL, NVIDIA_CASCADE_MODELS, GEMINI_MODEL,
 )
 
 
-def test_groq_model_is_string():
-    assert isinstance(GROQ_MODEL, str) and len(GROQ_MODEL) > 0
+def test_provider_models_are_nonempty_strings():
+    for model in (GROQ_MODEL, GROQ_FALLBACK_MODEL, OPENROUTER_MODEL, NVIDIA_MODEL, GEMINI_MODEL):
+        assert isinstance(model, str) and model.strip()
 
 
-def test_groq_fallback_model_is_string():
-    assert isinstance(GROQ_FALLBACK_MODEL, str) and len(GROQ_FALLBACK_MODEL) > 0
-
-
-def test_openrouter_model_is_string():
-    assert isinstance(OPENROUTER_MODEL, str) and len(OPENROUTER_MODEL) > 0
-
-
-def test_nvidia_model_is_string():
-    assert isinstance(NVIDIA_MODEL, str) and len(NVIDIA_MODEL) > 0
-
-
-def test_gemini_model_is_string():
-    assert isinstance(GEMINI_MODEL, str) and len(GEMINI_MODEL) > 0
-
-
-def test_groq_model_has_no_surrounding_whitespace():
-    assert GROQ_MODEL == GROQ_MODEL.strip()
-
-
-def test_nvidia_model_no_provider_prefix():
-    """NVIDIA model ID must NOT carry the nvidia_nim/ routing prefix."""
+def test_nvidia_model_has_no_provider_routing_prefix():
     assert not NVIDIA_MODEL.startswith("nvidia_nim/")
 
 
-def test_poolside_default_model_is_string():
-    assert isinstance(DEFAULT_POOLSIDE_MODEL, str) and len(DEFAULT_POOLSIDE_MODEL) > 0
+def test_step_5_preview_is_primary():
+    assert DEFAULT_NVIDIA_MODEL == "stepfun-ai/step-5-preview"
+    assert NVIDIA_MODEL == DEFAULT_NVIDIA_MODEL
 
 
-def test_poolside_default_model_starts_with_poolside_prefix():
-    """Poolside model IDs must use the poolside/ provider prefix."""
-    assert DEFAULT_POOLSIDE_MODEL.startswith("poolside/")
+def test_nvidia_cascade_order_and_exact_model_ids():
+    assert NVIDIA_CASCADE_MODELS == [
+        "stepfun-ai/step-5-preview",
+        "minimaxai/minimax-m3.1-flash",
+        "nvidia/nemotron-3.5-lightning-30b-a3b",
+    ]

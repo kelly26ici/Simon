@@ -25,8 +25,6 @@ from src.configs.settings import (
     NVIDIA_API_KEY,
     GROQ_API_KEY,
     OPENROUTER_API_KEY,
-    POOLSIDE_API_KEY,
-    POOLSIDE_BASE_URL,
     LLM_PROVIDER,
     LLM_BASE_URL,
     LLM_API_KEY,
@@ -39,9 +37,7 @@ from src.configs.constants import (
     OPENROUTER_MODEL,
     NVIDIA_MODEL,
     DEFAULT_NVIDIA_MODEL,
-    DEFAULT_POOLSIDE_MODEL,
     NVIDIA_CASCADE_MODELS,
-    POOLSIDE_CASCADE_MODELS,
     MODEL_RESET_COOLDOWN_SECONDS,
 )
 from src.tools.registry import registry
@@ -61,15 +57,6 @@ class LLMAuthenticationError(Exception):
 
 class LLMError(Exception):
     """Generic fallback for unexpected LLM/API failures."""
-
-
-_INVALID_NVIDIA_MODEL_OVERRIDES = frozenset(
-    {
-        "stepfun-ai/step-3.7-flash",
-        "nvidia_nim/poolside/laguna-xs-2.1",
-        "nvidia_nim/deepseek-ai/deepseek-v4-flash-0731",
-    }
-)
 
 
 _SECRET_PATTERNS = [
@@ -172,42 +159,24 @@ class ModelCascadeManager:
         logger.info("Manually reset active model to primary: '{}'", self.primary_model)
 
 
-# ---------------------------------------------------------------------------
-# Cascade managers — one per provider; the active one is swapped in after
-# resolve_llm_config() determines the provider (see below).
-# ---------------------------------------------------------------------------
-
-# Poolside AI cascade — fastest → slowest:
-#   XS 2.1 (33B-A3B) → S 2.1 (118B-A8B) → M.1 (225B-A23B) → then other models.
-poolside_cascade_manager = ModelCascadeManager(
-    primary_model=DEFAULT_POOLSIDE_MODEL,
-    cascade_models=POOLSIDE_CASCADE_MODELS,
-    reset_cooldown_seconds=float(LLM_RESET_COOLDOWN_SECONDS),
-)
-
-# NVIDIA cascade — fastest → slowest (Minimax M3 removed).
+# NVIDIA-hosted model cascade. Every candidate uses the same NVIDIA endpoint
+# and NVIDIA_API_KEY.
 nvidia_cascade_manager = ModelCascadeManager(
     primary_model=DEFAULT_NVIDIA_MODEL,
     cascade_models=NVIDIA_CASCADE_MODELS,
     reset_cooldown_seconds=float(LLM_RESET_COOLDOWN_SECONDS),
 )
 
-# Global cascade manager (initialised to the NVIDIA one; swapped after
-# resolve_llm_config() if Poolside is the active provider).
 cascade_manager = nvidia_cascade_manager
 
 
 def _resolve_active_model() -> str:
-    """Resolve the active model, honouring an explicit LLM_MODEL override.
-
-    Falls back to the cascade manager's active model when no override is set
-    or when the override is known to be invalid for the current provider.
-    """
-    if LLM_MODEL and LLM_MODEL not in _INVALID_NVIDIA_MODEL_OVERRIDES:
+    """Resolve the active model, accepting overrides only from the NVIDIA cascade."""
+    if LLM_MODEL and LLM_MODEL in NVIDIA_CASCADE_MODELS:
         return LLM_MODEL
-    if LLM_MODEL in _INVALID_NVIDIA_MODEL_OVERRIDES:
+    if LLM_MODEL:
         logger.warning(
-            "Ignoring invalid NVIDIA model override '{}' and using '{}'",
+            "Ignoring NVIDIA model override '{}' because it is not in NVIDIA_CASCADE_MODELS; using '{}'",
             LLM_MODEL,
             cascade_manager.get_active_model(),
         )
@@ -220,33 +189,26 @@ _nvidia_model = _resolve_active_model
 
 def resolve_llm_config() -> Tuple[str, str, str, str]:
     """
-    Resolves the (provider, base_url, api_key, model_name) to use based on configuration
-    and available API keys.
+    Resolve provider credentials and model settings.
 
-    Provider auto-detection priority: Poolside → NVIDIA → OpenRouter → Groq.
+    NVIDIA is the primary chat provider. OpenRouter and Groq remain optional
+    explicit/automatic alternatives; Groq is also used independently for
+    WhatsApp audio transcription.
     """
-    # 1. Custom explicit configuration
     if LLM_BASE_URL and LLM_API_KEY:
-        model = LLM_MODEL or "gpt-4o-mini"
-        return "custom", LLM_BASE_URL, LLM_API_KEY, model
+        return "custom", LLM_BASE_URL, LLM_API_KEY, LLM_MODEL or DEFAULT_NVIDIA_MODEL
 
-    # 2. Explicit provider selection
     provider = (LLM_PROVIDER or "").lower().strip()
-    if provider == "poolside" and POOLSIDE_API_KEY:
-        return "poolside", POOLSIDE_BASE_URL, POOLSIDE_API_KEY, LLM_MODEL or _resolve_active_model()
-    if provider == "groq" and GROQ_API_KEY:
-        return "groq", "https://api.groq.com/openai/v1", GROQ_API_KEY, LLM_MODEL or GROQ_MODEL
+    if provider == "nvidia" and NVIDIA_API_KEY:
+        return "nvidia", "https://integrate.api.nvidia.com/v1", NVIDIA_API_KEY, _resolve_active_model()
     if provider == "openrouter" and OPENROUTER_API_KEY:
         return "openrouter", "https://openrouter.ai/api/v1", OPENROUTER_API_KEY, LLM_MODEL or OPENROUTER_MODEL
-    if provider == "nvidia" and NVIDIA_API_KEY:
-        return "nvidia", "https://integrate.api.nvidia.com/v1", NVIDIA_API_KEY, LLM_MODEL or _resolve_active_model()
+    if provider == "groq" and GROQ_API_KEY:
+        return "groq", "https://api.groq.com/openai/v1", GROQ_API_KEY, LLM_MODEL or GROQ_MODEL
 
-    # 3. Auto-detection priority:
-    # Poolside → NVIDIA → OpenRouter → Groq
-    if POOLSIDE_API_KEY:
-        return "poolside", POOLSIDE_BASE_URL, POOLSIDE_API_KEY, LLM_MODEL or _resolve_active_model()
+    # NVIDIA takes priority when multiple provider keys are present.
     if NVIDIA_API_KEY:
-        return "nvidia", "https://integrate.api.nvidia.com/v1", NVIDIA_API_KEY, LLM_MODEL or _resolve_active_model()
+        return "nvidia", "https://integrate.api.nvidia.com/v1", NVIDIA_API_KEY, _resolve_active_model()
     if OPENROUTER_API_KEY:
         return "openrouter", "https://openrouter.ai/api/v1", OPENROUTER_API_KEY, LLM_MODEL or OPENROUTER_MODEL
     if GROQ_API_KEY:
@@ -258,11 +220,6 @@ def resolve_llm_config() -> Tuple[str, str, str, str]:
 # --- Module-level initialization ---
 
 _active_provider, _active_base_url, _active_key, _active_model = resolve_llm_config()
-
-# Swap in the provider-specific cascade manager after the provider is known,
-# so failover candidates match the active API endpoint (Poolside vs NVIDIA).
-if _active_provider == "poolside":
-    cascade_manager = poolside_cascade_manager
 
 # Module-level client (used by default and patched by unit tests)
 client = AsyncOpenAI(
@@ -357,6 +314,8 @@ def _build_openai_messages(history: list[dict], customer_context: Optional[str] 
             ]
         if "tool_call_id" in item:
             msg_dict["tool_call_id"] = item["tool_call_id"]
+        if "reasoning_content" in item:
+            msg_dict["reasoning_content"] = item["reasoning_content"]
         if "name" in item:
             msg_dict["name"] = item["name"]
 
@@ -393,11 +352,6 @@ def _format_tools(tools: list[dict]) -> list[dict]:
 def _clean_output_text(raw_text: str | None, msg: Any = None) -> str:
     """Extracts and sanitizes assistant text, stripping <think> tags and pulling reasoning if needed."""
     text = raw_text or ""
-    if not text and msg is not None:
-        reasoning = getattr(msg, "reasoning_content", None)
-        if reasoning:
-            text = str(reasoning)
-
     if text:
         # Strip <think>...</think> chain-of-thought blocks so user receives clean answer
         text = re.sub(r"<think>.*?</think>", "", text, flags=re.DOTALL).strip()
@@ -473,6 +427,11 @@ async def _execute_turn_with_model(
                 for tc in tool_calls
             ],
         }
+        reasoning_content = getattr(msg, "reasoning_content", None)
+        if reasoning_content:
+            # Step 5 Preview requires reasoning_content to be preserved when
+            # continuing a tool-call turn. It is never sent to the customer.
+            assistant_msg["reasoning_content"] = reasoning_content
         messages.append(assistant_msg)
 
         for tc in tool_calls:
