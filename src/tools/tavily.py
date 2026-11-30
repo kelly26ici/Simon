@@ -2,13 +2,11 @@
 
 from __future__ import annotations
 
-from typing import Any, Literal
-from urllib.parse import urlparse
+from typing import Annotated, Any, Literal
 
 from langchain_core.tools import tool
 from loguru import logger
 from pydantic import BaseModel, ConfigDict, Field, HttpUrl, StringConstraints
-from typing_extensions import Annotated
 
 from tavily import AsyncTavilyClient
 
