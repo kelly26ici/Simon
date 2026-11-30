@@ -182,6 +182,8 @@ def _registered_tools() -> list[BaseTool]:
     from src.tools.support import get_support_contact
     from src.tools.tavily import web_search
     from src.tools.properties.tools import get_property_details, search_properties, semantic_search_properties, compare_properties, create_property
+    from src.tools.memory.tools import get_customer_preferences, check_payment_history, search_past_conversations
+    from src.tools.schedule_meeting import get_my_scheduled_viewings
 
     registry_tools = [
         registry_tool_adapter(tool) for tool in registry.get_registered_tools()
@@ -195,6 +197,10 @@ def _registered_tools() -> list[BaseTool]:
         semantic_search_properties,
         compare_properties,
         create_property,
+        get_customer_preferences,
+        check_payment_history,
+        search_past_conversations,
+        get_my_scheduled_viewings,
     ]
     tools = [*registry_tools, *native_tools]
     logger.info(
