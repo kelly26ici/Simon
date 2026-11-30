@@ -8,7 +8,7 @@ The application combines:
 - Redis for short-lived conversation context and deduplication
 - Supabase/PostgreSQL for durable application data and conversation write-through
 - Qdrant plus Cloudflare Workers AI embeddings for semantic property search
-- An NVIDIA-hosted OpenAI-compatible Chat Completions client with an **auto-shifting model cascade (starting with Step 5 Preview)** and seamless in-flight failover
+- A LangChain `create_agent` customer agent using `ChatNVIDIA` and ordered `ModelFallbackMiddleware` (Step 5 Preview → MiniMax M3.1 Flash → Nemotron 3.5 Lightning)
 - Optional Tavily web search, Groq Whisper transcription, Telegram notifications, and Safaricom Daraja M-Pesa
 
 > This README documents the behavior implemented in the repository. Some entries in the Makefile and some older helper modules are legacy utilities and are not the application entrypoint.
@@ -49,9 +49,10 @@ GET /webhook                    POST /webhook
                   profile and confirmed-viewing context
                                   |
                                   v
-                     OpenAI-compatible Chat Completions
+                    LangChain create_agent
+                      + ModelFallbackMiddleware
                                   |
-                         ToolRegistry tool loop
+                         ToolRegistry adapters
                                   |
                     +-------------+-------------+
                     |             |             |
@@ -83,8 +84,8 @@ GET /webhook                    POST /webhook
 | Interactive handling | [`src/messages/interactions/interactive_handler.py`](src/messages/interactions/interactive_handler.py) | Converts button, list, and flow replies into text conversations |
 | WhatsApp sender | [`src/messages/sender.py`](src/messages/sender.py) | Sends text, typing indicators, CTAs, and quick replies through Meta's Graph API |
 | Formatter | [`src/messages/formatter.py`](src/messages/formatter.py) | Converts model output to readable WhatsApp-safe text and splits long messages |
-| LLM service | [`src/services/llm.py`](src/services/llm.py) | Resolves a provider and runs the Chat Completions tool-calling loop |
-| Tool registry | [`src/tools/registry.py`](src/tools/registry.py) | Declares, validates, executes, serializes, and sanitizes tool calls |
+| LLM service | [`src/services/llm.py`](src/services/llm.py) | Converts application history, invokes the LangChain agent, and returns the legacy output shape |\n| Agent | [`src/services/agent.py`](src/services/agent.py) | Builds `create_agent`, NVIDIA fallback middleware, runtime context, and adapters for the existing tools |
+| Tool registry | [`src/tools/registry.py`](src/tools/registry.py) | Declares, validates, executes, serializes, and sanitizes existing business tools |
 | Database service | [`src/services/db.py`](src/services/db.py) | Wraps Supabase operations for profiles, properties, messages, bookings, and payments |
 | Redis service | [`src/core/redis.py`](src/core/redis.py) | Namespaced Redis store with circuit breaker and in-memory fallback |
 | HTTP clients | [`src/clients/httpx_client.py`](src/clients/httpx_client.py) | Event-loop-scoped shared `httpx.AsyncClient` instances and shutdown handling |
@@ -119,7 +120,7 @@ Outside explicit local-development mode, `META_APP_SECRET` must be set. If it is
 
 ## LLM integration
 
-The active integration uses the OpenAI-compatible **Chat Completions** API through `AsyncOpenAI`. It is not the OpenRouter Responses API.
+The customer-facing assistant runs through LangChain `create_agent`. NVIDIA models use the dedicated `ChatNVIDIA` integration; explicitly configured OpenRouter, Groq, and custom OpenAI-compatible endpoints use `ChatOpenAI`.
 
 `ask_llm()`:
 
