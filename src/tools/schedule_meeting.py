@@ -144,9 +144,8 @@ async def schedule_property_viewing(payload: ScheduleViewingSchema) -> Dict[str,
 
     booking_id = viewing.get("id")
     logger.success(
-        "Viewing successfully scheduled | booking_id={} customer={} property={}",
+        "Viewing successfully scheduled | booking_id={} property_id={}",
         booking_id,
-        payload.customer_phone,
         payload.property_id,
     )
 
