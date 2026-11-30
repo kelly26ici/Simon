@@ -64,20 +64,6 @@ def _wa_link(phone: str) -> str:
 	return f"https://wa.me/{digits}"
 
 
-def _image_urls(prop: Dict[str, Any]) -> List[str]:
-	"""Return ordered image URLs for a property row (which may carry dicts or strings)."""
-	images = prop.get("images", [])
-	if not isinstance(images, list):
-		return []
-	urls = []
-	for im in images:
-		if isinstance(im, dict) and im.get("url"):
-			urls.append(im["url"])
-		elif isinstance(im, str):
-			urls.append(im)
-	return urls
-
-
 def _summarize_property(p: Dict[str, Any]) -> Dict[str, Any]:
 	"""Validate and serialize one concise property summary."""
 	record = PropertySearchRecord.model_validate(p)
