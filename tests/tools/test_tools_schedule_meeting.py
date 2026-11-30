@@ -98,3 +98,60 @@ async def test_viewing_booking_remains_confirmed_when_profile_enrichment_fails()
         "The viewing was booked, but the preferred name was not saved to the customer profile."
     ]
     create_viewing.assert_awaited_once()
+
+
+
+@pytest.mark.asyncio
+async def test_schedule_property_viewing_rejects_response_without_persisted_booking_id():
+    payload = ScheduleViewingSchema(
+        customer_phone="254700000000",
+        customer_name="John Doe",
+        preferred_date_time="2026-09-01 14:00",
+        property_id="prop_123",
+    )
+    with (
+        patch(
+            "src.tools.schedule_meeting.db.get_property_by_id",
+            new=AsyncMock(return_value=None),
+        ),
+        patch(
+            "src.tools.schedule_meeting.db.create_scheduled_viewing",
+            new=AsyncMock(return_value={"status": "error"}),
+        ),
+        patch(
+            "src.tools.schedule_meeting.db.upsert_customer_profile",
+            new=AsyncMock(),
+        ) as upsert_profile,
+    ):
+        with pytest.raises(RuntimeError, match="no persisted booking ID"):
+            await schedule_property_viewing(payload)
+
+    upsert_profile.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_schedule_property_viewing_propagates_booking_insert_errors():
+    payload = ScheduleViewingSchema(
+        customer_phone="254700000000",
+        customer_name="John Doe",
+        preferred_date_time="2026-09-01 14:00",
+        property_id="prop_123",
+    )
+    with (
+        patch(
+            "src.tools.schedule_meeting.db.get_property_by_id",
+            new=AsyncMock(return_value=None),
+        ),
+        patch(
+            "src.tools.schedule_meeting.db.create_scheduled_viewing",
+            new=AsyncMock(side_effect=RuntimeError("booking database unavailable")),
+        ),
+        patch(
+            "src.tools.schedule_meeting.db.upsert_customer_profile",
+            new=AsyncMock(),
+        ) as upsert_profile,
+    ):
+        with pytest.raises(RuntimeError, match="booking database unavailable"):
+            await schedule_property_viewing(payload)
+
+    upsert_profile.assert_not_awaited()
