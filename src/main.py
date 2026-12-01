@@ -41,6 +41,11 @@ app.include_router(mpesa_router)
 app.mount("/static", StaticFiles(directory=str(_STATIC_DIR)), name="static")
 
 
+@app.get("/")
+async def get_root_health():
+    return {"status": "ok", "service": "Simon"}
+
+
 @app.get("/uptime")
 async def get_uptime():
     return {"uptime": "Simon (Realtors Round Tables) is up and running!"}
