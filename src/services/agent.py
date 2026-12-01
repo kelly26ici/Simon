@@ -1,7 +1,5 @@
 """LangChain agent construction, native tools, and transitional registry adapters."""
 
-from __future__ import annotations
-
 import json
 import re
 from copy import copy
@@ -24,8 +22,7 @@ from langchain_core.messages import (
     ToolMessage,
 )
 from langchain_core.tools import BaseTool, StructuredTool
-from langgraph.prebuilt import ToolRuntime
-from langchain_nvidia_ai_endpoints import ChatNVIDIA
+from langchain.tools import ToolRuntime
 
 from src.configs.constants import DEFAULT_NVIDIA_MODEL, NVIDIA_CASCADE_MODELS
 from src.configs.settings import (
@@ -213,13 +210,15 @@ def _registered_tools() -> list[BaseTool]:
 
 
 def _nvidia_model(model_name: str):
-    return ChatNVIDIA(
+    """Create a chat model through NVIDIA's documented OpenAI-compatible API."""
+    from langchain_openai import ChatOpenAI
+
+    return ChatOpenAI(
         model=model_name,
-        nvidia_api_key=NVIDIA_API_KEY,
+        api_key=NVIDIA_API_KEY,
         base_url=NVIDIA_BASE_URL,
         temperature=float(LLM_TEMPERATURE or 0.7),
-        max_completion_tokens=MAX_OUTPUT_TOKENS,
-        usage_telemetry_enabled=False,
+        max_tokens=MAX_OUTPUT_TOKENS,
     )
 
 
@@ -274,9 +273,10 @@ def _resolve_primary_and_fallbacks():
     if not NVIDIA_API_KEY:
         raise RuntimeError("NVIDIA_API_KEY is required for Simon's default model configuration.")
 
-    models = [_nvidia_model(model_name) for model_name in NVIDIA_CASCADE_MODELS]
-    if not models or models[0].model != DEFAULT_NVIDIA_MODEL:
+    if not NVIDIA_CASCADE_MODELS or NVIDIA_CASCADE_MODELS[0] != DEFAULT_NVIDIA_MODEL:
         raise RuntimeError("NVIDIA model order must start with Step 5 Preview.")
+
+    models = [_nvidia_model(model_name) for model_name in NVIDIA_CASCADE_MODELS]
     return models[0], models[1:]
 
 
@@ -355,13 +355,7 @@ def _to_langchain_messages(messages: list[dict[str, Any]]) -> list[Any]:
             additional_kwargs = {}
             if item.get("reasoning_content"):
                 additional_kwargs["reasoning_content"] = item["reasoning_content"]
-                # ChatNVIDIA forwards provider reasoning only when it is marked
-                # as an API field, rather than model-generated <think> text.
-                additional_kwargs["_reasoning_api_fields"] = ["reasoning_content"]
-            if raw_calls:
-                # ChatNVIDIA serializes provider-compatible tool_calls from
-                # additional_kwargs when replaying a previous tool-call turn.
-                additional_kwargs["tool_calls"] = raw_calls
+
             converted.append(AIMessage(
                 content=content,
                 tool_calls=tool_calls,
