@@ -1,4 +1,7 @@
+from typing import Annotated
+
 from langchain.tools import ToolRuntime, tool
+from pydantic import Field
 from loguru import logger
 from src.tools.registry import registry
 from src.tools.memory.schemas import (
@@ -6,11 +9,9 @@ from src.tools.memory.schemas import (
     SaveCustomerFactInput,
     UpdateConversationSummarySchema,
     NotifyOwnerSchema,
-    SearchPastConversationsInput,
 )
 from src.services.db import db
 from src.tools.runtime_context import (
-    EmptyToolInput,
     get_trusted_customer_phone,
     missing_customer_identity_result,
 )
@@ -23,11 +24,11 @@ async def _save_customer_fact(phone_number: str, payload: SaveCustomerFactSchema
     return {"status": "success", "message": f"Saved {payload.field}."}
 
 
-@tool(args_schema=SaveCustomerFactInput)
+@tool
 async def save_customer_fact(
     runtime: ToolRuntime,
     field: str,
-    value: str,
+    value: Annotated[str, Field(min_length=1, max_length=2000, description="The customer fact to save.")],
 ) -> dict:
     """Save a structured fact about the active customer, such as their name, budget, target area, bedroom needs, or move-in date.
 
@@ -37,10 +38,11 @@ async def save_customer_fact(
     if phone_number is None:
         return missing_customer_identity_result()
 
+    model_input = SaveCustomerFactInput.model_validate({"field": field, "value": value})
     payload = SaveCustomerFactSchema(
         phone_number=phone_number,
-        field=field,
-        value=value,
+        field=model_input.field,
+        value=model_input.value,
     )
     return await _save_customer_fact(phone_number, payload)
 
@@ -60,7 +62,7 @@ async def _get_customer_preferences(phone_number: str) -> dict:
     return {"status": "success", "profile": safe_profile}
 
 
-@tool(args_schema=EmptyToolInput)
+@tool
 async def get_customer_preferences(runtime: ToolRuntime) -> dict:
     """Retrieve the active customer's saved profile and preference metadata."""
     phone_number = get_trusted_customer_phone(runtime.context)
@@ -168,7 +170,7 @@ async def _check_payment_history(phone_number: str) -> dict:
     return {"has_paid": has_paid}
 
 
-@tool(args_schema=EmptyToolInput)
+@tool
 async def check_payment_history(runtime: ToolRuntime) -> dict:
     """Check whether the active customer has any successful past M-Pesa payments."""
     phone_number = get_trusted_customer_phone(runtime.context)
@@ -216,11 +218,11 @@ async def _search_past_conversations(
     return {"status": "success", "history": history}
 
 
-@tool(args_schema=SearchPastConversationsInput)
+@tool
 async def search_past_conversations(
     runtime: ToolRuntime,
-    limit: int = 20,
-    offset: int = 0,
+    limit: Annotated[int, Field(ge=1, le=100, description="Maximum number of messages to return.")] = 20,
+    offset: Annotated[int, Field(ge=0, description="Number of newest messages to skip.")] = 0,
 ) -> dict:
     """
     Retrieve the active customer's past messages from durable storage.
