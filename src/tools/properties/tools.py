@@ -14,8 +14,6 @@ Data-model notes (Property254-compatible, see SQl/schema.sql):
       are folded into the `amenities` tag array.
 """
 
-from __future__ import annotations
-
 from decimal import Decimal, ROUND_HALF_UP
 from typing import Any, Dict, List, Literal
 
