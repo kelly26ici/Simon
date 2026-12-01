@@ -24,7 +24,7 @@ async def _save_customer_fact(phone_number: str, payload: SaveCustomerFactSchema
     return {"status": "success", "message": f"Saved {payload.field}."}
 
 
-@tool
+@tool(args_schema=SaveCustomerFactInput)
 async def save_customer_fact(
     runtime: ToolRuntime,
     field: str,
