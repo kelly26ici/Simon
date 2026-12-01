@@ -14,6 +14,7 @@ from src.services.db import db
 from src.tools.runtime_context import (
     get_trusted_customer_phone,
     missing_customer_identity_result,
+    SimonAgentContext,
 )
 
 
@@ -26,7 +27,7 @@ async def _save_customer_fact(phone_number: str, payload: SaveCustomerFactSchema
 
 @tool(args_schema=SaveCustomerFactInput)
 async def save_customer_fact(
-    runtime: ToolRuntime,
+    runtime: ToolRuntime[SimonAgentContext],
     field: str,
     value: Annotated[str, Field(min_length=1, max_length=2000, description="The customer fact to save.")],
 ) -> dict:
@@ -63,7 +64,7 @@ async def _get_customer_preferences(phone_number: str) -> dict:
 
 
 @tool
-async def get_customer_preferences(runtime: ToolRuntime) -> dict:
+async def get_customer_preferences(runtime: ToolRuntime[SimonAgentContext]) -> dict:
     """Retrieve the active customer's saved profile and preference metadata."""
     phone_number = get_trusted_customer_phone(runtime.context)
     if phone_number is None:
