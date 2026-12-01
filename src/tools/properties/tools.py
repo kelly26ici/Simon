@@ -14,10 +14,11 @@ Data-model notes (Property254-compatible, see SQl/schema.sql):
       are folded into the `amenities` tag array.
 """
 
+from __future__ import annotations
+
 from decimal import Decimal, ROUND_HALF_UP
 from typing import Any, Dict, List, Literal
 
-from langchain.tools import ToolRuntime
 from langchain_core.tools import tool
 from loguru import logger
 from pydantic import BaseModel, ConfigDict, Field
@@ -1007,27 +1008,3 @@ async def _create_property(payload: CreatePropertySchema) -> Dict[str, Any]:
 			else f"Property '{prop_data['title']}' was saved, but some follow-up work did not complete."
 		),
 	}
-
-
-def _is_staff_actor(context: Any) -> bool:
-	"""Return whether trusted runtime context authorizes staff listing writes."""
-	return isinstance(context, dict) and context.get("actor_role") == "staff"
-
-
-@tool(args_schema=CreatePropertySchema)
-async def create_property(runtime: ToolRuntime, **kwargs: Any) -> Dict[str, Any]:
-	"""
-	Create or update a property listing. This tool is available only to authenticated
-	staff. Authorization is read from trusted runtime context, never from model input.
-	"""
-	context = runtime.context or {}
-	if not _is_staff_actor(context):
-		logger.warning("Rejected create_property call without staff runtime authorization.")
-		return {
-			"error": "Property creation is restricted to authenticated staff.",
-			"error_type": "forbidden",
-			"retry_useful": False,
-		}
-
-	payload = CreatePropertySchema.model_validate(kwargs)
-	return await _create_property(payload)
