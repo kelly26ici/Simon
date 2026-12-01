@@ -1,12 +1,10 @@
 """LangChain agent construction, native tools, and transitional registry adapters."""
 
-from __future__ import annotations
-
 import json
 import re
 from copy import copy
 from functools import lru_cache
-from typing import Any, TypedDict
+from typing import Any
 
 from loguru import logger
 from pydantic import create_model
@@ -24,8 +22,7 @@ from langchain_core.messages import (
     ToolMessage,
 )
 from langchain_core.tools import BaseTool, StructuredTool
-from langgraph.prebuilt import ToolRuntime
-from langchain_nvidia_ai_endpoints import ChatNVIDIA
+from langchain.tools import ToolRuntime
 
 from src.configs.constants import DEFAULT_NVIDIA_MODEL, NVIDIA_CASCADE_MODELS
 from src.configs.settings import (
@@ -40,6 +37,7 @@ from src.configs.settings import (
     SIMON_STAFF_PHONE_NUMBERS,
 )
 from src.tools.registry import registry
+from src.tools.runtime_context import SimonAgentContext
 
 
 MAX_OUTPUT_TOKENS = LLM_MAX_OUTPUT_TOKENS
@@ -51,16 +49,6 @@ IDENTITY_FIELDS = {
     "customer_phone": "customer_phone",
     "partya": "customer_phone",
 }
-
-
-class SimonAgentContext(TypedDict):
-    """Trusted request context. Values are supplied by the application, never the model."""
-
-    customer_phone: str | None
-    channel: str
-    actor_role: str
-    payment_authorized: bool
-    payment_amount: int | None
 
 
 def _normalise_phone(value: str) -> str:
@@ -103,7 +91,7 @@ def registry_tool_adapter(tool: Any) -> StructuredTool:
     """Adapt one existing registry entry without changing its business handler."""
     public_schema = _public_schema(tool.schema)
 
-    async def invoke(runtime: ToolRuntime, **kwargs: Any) -> str:
+    async def invoke(runtime: ToolRuntime[SimonAgentContext], **kwargs: Any) -> str:
         context = runtime.context or {}
         payload = dict(kwargs)
 
@@ -181,8 +169,9 @@ def _registered_tools() -> list[BaseTool]:
     from src.tools.finance import calculate_mortgage
     from src.tools.support import get_support_contact
     from src.tools.tavily import web_search
-    from src.tools.properties.tools import get_property_details, search_properties, semantic_search_properties, compare_properties, create_property
-    from src.tools.memory.tools import get_customer_preferences, check_payment_history, search_past_conversations
+    from src.tools.properties.tools import get_property_details, search_properties, semantic_search_properties, compare_properties
+    from src.tools.properties.create_tool import create_property
+    from src.tools.memory.tools import save_customer_fact, get_customer_preferences, check_payment_history, search_past_conversations
     from src.tools.schedule_meeting import get_my_scheduled_viewings
 
     registry_tools = [
@@ -197,6 +186,7 @@ def _registered_tools() -> list[BaseTool]:
         semantic_search_properties,
         compare_properties,
         create_property,
+        save_customer_fact,
         get_customer_preferences,
         check_payment_history,
         search_past_conversations,
@@ -212,13 +202,15 @@ def _registered_tools() -> list[BaseTool]:
 
 
 def _nvidia_model(model_name: str):
-    return ChatNVIDIA(
+    """Create a chat model through NVIDIA's documented OpenAI-compatible API."""
+    from langchain_openai import ChatOpenAI
+
+    return ChatOpenAI(
         model=model_name,
-        nvidia_api_key=NVIDIA_API_KEY,
+        api_key=NVIDIA_API_KEY,
         base_url=NVIDIA_BASE_URL,
         temperature=float(LLM_TEMPERATURE or 0.7),
-        max_completion_tokens=MAX_OUTPUT_TOKENS,
-        usage_telemetry_enabled=False,
+        max_tokens=MAX_OUTPUT_TOKENS,
     )
 
 
@@ -273,9 +265,10 @@ def _resolve_primary_and_fallbacks():
     if not NVIDIA_API_KEY:
         raise RuntimeError("NVIDIA_API_KEY is required for Simon's default model configuration.")
 
-    models = [_nvidia_model(model_name) for model_name in NVIDIA_CASCADE_MODELS]
-    if not models or models[0].model != DEFAULT_NVIDIA_MODEL:
+    if not NVIDIA_CASCADE_MODELS or NVIDIA_CASCADE_MODELS[0] != DEFAULT_NVIDIA_MODEL:
         raise RuntimeError("NVIDIA model order must start with Step 5 Preview.")
+
+    models = [_nvidia_model(model_name) for model_name in NVIDIA_CASCADE_MODELS]
     return models[0], models[1:]
 
 
@@ -354,13 +347,7 @@ def _to_langchain_messages(messages: list[dict[str, Any]]) -> list[Any]:
             additional_kwargs = {}
             if item.get("reasoning_content"):
                 additional_kwargs["reasoning_content"] = item["reasoning_content"]
-                # ChatNVIDIA forwards provider reasoning only when it is marked
-                # as an API field, rather than model-generated <think> text.
-                additional_kwargs["_reasoning_api_fields"] = ["reasoning_content"]
-            if raw_calls:
-                # ChatNVIDIA serializes provider-compatible tool_calls from
-                # additional_kwargs when replaying a previous tool-call turn.
-                additional_kwargs["tool_calls"] = raw_calls
+
             converted.append(AIMessage(
                 content=content,
                 tool_calls=tool_calls,

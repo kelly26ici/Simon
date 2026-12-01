@@ -18,18 +18,23 @@ def test_search_past_conversations_input_defaults():
     assert schema.offset == 0
 
 
-def test_save_customer_fact_schema_get_field_and_value():
-    s = SaveCustomerFactSchema(phone_number="254700000000", field="budget_range", value="10M KES")
-    f, v = s.get_field_and_value()
-    assert f == "budget_range"
-    assert v == "10M KES"
+def test_save_customer_fact_schema_uses_canonical_field_and_value():
+    schema = SaveCustomerFactSchema(
+        phone_number="254700000000",
+        field="budget_range",
+        value="10M KES",
+    )
+    assert schema.field == "budget_range"
+    assert schema.value == "10M KES"
 
 
-def test_save_customer_fact_schema_fallback_fact_key():
-    s = SaveCustomerFactSchema(phone_number="254700000000", fact_key="location", fact_value="Westlands")
-    f, v = s.get_field_and_value()
-    assert f == "location"
-    assert v == "Westlands"
+def test_save_customer_fact_schema_rejects_legacy_aliases():
+    with pytest.raises(ValidationError):
+        SaveCustomerFactSchema(
+            phone_number="254700000000",
+            fact_key="location",
+            fact_value="Westlands",
+        )
 
 
 def test_update_conversation_summary_schema():

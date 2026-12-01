@@ -19,3 +19,13 @@ async def test_app_uptime_route():
         assert resp.status_code == 200
         data = resp.json()
         assert "Simon" in data["uptime"]
+
+
+@pytest.mark.asyncio
+async def test_app_root_health_route():
+    transport = ASGITransport(app=app)
+    async with AsyncClient(transport=transport, base_url="http://test") as client:
+        response = await client.get("/")
+
+    assert response.status_code == 200
+    assert response.json() == {"status": "ok", "service": "Simon"}

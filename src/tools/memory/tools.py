@@ -1,32 +1,51 @@
+from typing import Annotated
+
 from langchain.tools import ToolRuntime, tool
+from pydantic import Field
 from loguru import logger
 from src.tools.registry import registry
 from src.tools.memory.schemas import (
     SaveCustomerFactSchema,
+    SaveCustomerFactInput,
     UpdateConversationSummarySchema,
     NotifyOwnerSchema,
-    SearchPastConversationsInput,
 )
 from src.services.db import db
 from src.tools.runtime_context import (
-    EmptyToolInput,
     get_trusted_customer_phone,
     missing_customer_identity_result,
+    SimonAgentContext,
 )
 
 
-@registry.register("save_customer_fact", SaveCustomerFactSchema)
-async def save_customer_fact(payload: SaveCustomerFactSchema) -> dict:
-    """Save a structured fact about the customer (name, budget, target area, family size, etc.).
+async def _save_customer_fact(phone_number: str, payload: SaveCustomerFactSchema) -> dict:
+    """Persist a validated customer fact for a trusted customer identity."""
+    await db.upsert_customer_profile(phone_number, {payload.field: payload.value})
+    logger.success("Customer fact saved | field='{}'", payload.field)
+    return {"status": "success", "message": f"Saved {payload.field}."}
 
-    Call this tool whenever the customer reveals personal preferences, constraints, or details
-    that will help you serve them better — e.g. name, budget range, preferred area or city,
-    number of bedrooms needed, move-in date, lifestyle preferences.
+
+@tool(args_schema=SaveCustomerFactInput)
+async def save_customer_fact(
+    runtime: ToolRuntime[SimonAgentContext],
+    field: str,
+    value: Annotated[str, Field(min_length=1, max_length=2000, description="The customer fact to save.")],
+) -> dict:
+    """Save a structured fact about the active customer, such as their name, budget, target area, bedroom needs, or move-in date.
+
+    Call this whenever the customer reveals a preference, constraint, or detail that will help with future property recommendations. Customer identity is resolved from the verified active channel, not from tool arguments.
     """
-    field_name, field_val = payload.get_field_and_value()
-    await db.upsert_customer_profile(payload.phone_number, {field_name: field_val})
-    logger.success("Customer fact saved | field='{}'", field_name)
-    return {"status": "success", "message": f"Saved {field_name}."}
+    phone_number = get_trusted_customer_phone(runtime.context)
+    if phone_number is None:
+        return missing_customer_identity_result()
+
+    model_input = SaveCustomerFactInput.model_validate({"field": field, "value": value})
+    payload = SaveCustomerFactSchema(
+        phone_number=phone_number,
+        field=model_input.field,
+        value=model_input.value,
+    )
+    return await _save_customer_fact(phone_number, payload)
 
 
 async def _get_customer_preferences(phone_number: str) -> dict:
@@ -44,8 +63,8 @@ async def _get_customer_preferences(phone_number: str) -> dict:
     return {"status": "success", "profile": safe_profile}
 
 
-@tool(args_schema=EmptyToolInput)
-async def get_customer_preferences(runtime: ToolRuntime) -> dict:
+@tool
+async def get_customer_preferences(runtime: ToolRuntime[SimonAgentContext]) -> dict:
     """Retrieve the active customer's saved profile and preference metadata."""
     phone_number = get_trusted_customer_phone(runtime.context)
     if phone_number is None:
@@ -152,8 +171,8 @@ async def _check_payment_history(phone_number: str) -> dict:
     return {"has_paid": has_paid}
 
 
-@tool(args_schema=EmptyToolInput)
-async def check_payment_history(runtime: ToolRuntime) -> dict:
+@tool
+async def check_payment_history(runtime: ToolRuntime[SimonAgentContext]) -> dict:
     """Check whether the active customer has any successful past M-Pesa payments."""
     phone_number = get_trusted_customer_phone(runtime.context)
     if phone_number is None:
@@ -200,11 +219,11 @@ async def _search_past_conversations(
     return {"status": "success", "history": history}
 
 
-@tool(args_schema=SearchPastConversationsInput)
+@tool
 async def search_past_conversations(
-    runtime: ToolRuntime,
-    limit: int = 20,
-    offset: int = 0,
+    runtime: ToolRuntime[SimonAgentContext],
+    limit: Annotated[int, Field(ge=1, le=100, description="Maximum number of messages to return.")] = 20,
+    offset: Annotated[int, Field(ge=0, description="Number of newest messages to skip.")] = 0,
 ) -> dict:
     """
     Retrieve the active customer's past messages from durable storage.

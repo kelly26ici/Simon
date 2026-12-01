@@ -1,9 +1,19 @@
 """Trusted runtime context helpers for customer-scoped tools."""
 
 from collections.abc import Mapping
-from typing import Any
+from typing import Any, TypedDict
 
 from pydantic import BaseModel, ConfigDict
+
+
+class SimonAgentContext(TypedDict):
+    """Trusted request context supplied by the application, never the model."""
+
+    customer_phone: str | None
+    channel: str
+    actor_role: str
+    payment_authorized: bool
+    payment_amount: int | None
 
 
 class EmptyToolInput(BaseModel):

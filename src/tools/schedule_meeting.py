@@ -2,11 +2,10 @@
 Real Estate Property Viewing and Meeting Scheduling Tools.
 """
 
-from __future__ import annotations
-
 from typing import Any, Dict, Optional
 from pydantic import BaseModel, Field
 from langchain.tools import ToolRuntime, tool
+from src.tools.runtime_context import SimonAgentContext
 from loguru import logger
 
 from src.tools.registry import registry
@@ -185,8 +184,8 @@ async def _get_my_scheduled_viewings(customer_phone: str) -> Dict[str, Any]:
     }
 
 
-@tool(args_schema=EmptyToolInput)
-async def get_my_scheduled_viewings(runtime: ToolRuntime) -> Dict[str, Any]:
+@tool
+async def get_my_scheduled_viewings(runtime: ToolRuntime[SimonAgentContext]) -> Dict[str, Any]:
     """List the active customer's upcoming and past property viewing appointments."""
     customer_phone = get_trusted_customer_phone(runtime.context)
     if customer_phone is None:
