@@ -264,8 +264,8 @@ def test_customer_read_tool_schemas_never_expose_phone_numbers():
         check_payment_history,
         get_my_scheduled_viewings,
     ):
-        assert customer_read_tool.args_schema.model_fields == EmptyToolInput.model_fields
+        assert customer_read_tool.tool_call_schema.model_fields == EmptyToolInput.model_fields
 
-    assert set(search_past_conversations.args_schema.model_fields) == {"limit", "offset"}
-    assert "phone_number" not in search_past_conversations.args_schema.model_fields
-    assert "customer_phone" not in search_past_conversations.args_schema.model_fields
+    assert set(search_past_conversations.tool_call_schema.model_fields) == {"limit", "offset"}
+    assert "phone_number" not in search_past_conversations.tool_call_schema.model_fields
+    assert "customer_phone" not in search_past_conversations.tool_call_schema.model_fields
