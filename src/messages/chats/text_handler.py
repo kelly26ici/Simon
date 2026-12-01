@@ -18,8 +18,6 @@ from src.services.llm import (
 from src.services.db import db
 from src.services.agent import is_staff_phone
 
-logger.add("logs/text_handler.log", rotation="100 MB")
-
 
 async def _build_customer_context_string(sender: str) -> str:
     """Build optional customer context while isolating independent read failures."""
@@ -161,7 +159,7 @@ def _customer_message_for_llm_error(exc: Exception) -> str:
         )
 
     if isinstance(exc, LLMAuthenticationError):
-        logger.critical("LLM authentication/permission error — check API key and quota: {}", exc)
+        logger.critical("LLM authentication/permission error | error_type={}", type(exc).__name__)
         return (
             "Our AI assistant is currently undergoing maintenance. "
             "Please contact us directly at 0701 454 854 and we'll be happy to help! 😊"
@@ -201,7 +199,7 @@ async def handle_text(sender: str, msg: dict, phone_number_id: str | None = None
             metadata={"phone_number_id": phone_number_id} if phone_number_id else {},
         )
     except Exception as exc:
-        logger.warning("DB save_message (user) failed for {}: {}", sender, exc)
+        logger.warning("DB save_message (user) failed | error_type={}", type(exc).__name__)
 
     history = await get_history(sender)
     customer_context = await _build_customer_context_string(sender)
@@ -210,12 +208,7 @@ async def handle_text(sender: str, msg: dict, phone_number_id: str | None = None
     try:
         await send_typing_indicator(message_id, phone_number_id=phone_number_id)
     except Exception as exc:
-        logger.warning(
-            "Typing indicator failed for {}: {}",
-            message_id,
-            exc,
-            exc_info=True,
-        )
+        logger.warning("Typing indicator failed | error_type={}", type(exc).__name__)
 
     try:
         reply = await ask_llm(
@@ -229,7 +222,7 @@ async def handle_text(sender: str, msg: dict, phone_number_id: str | None = None
         )
     except (LLMRateLimitError, LLMAuthenticationError, LLMServiceUnavailableError, LLMError) as exc:
         # These are typed, known LLM failures — give the customer a specific message.
-        logger.error("LLM error for sender {}: {}: {}", sender, type(exc).__name__, str(exc))
+        logger.error("LLM error | error_type={}", type(exc).__name__)
         fallback = _customer_message_for_llm_error(exc)
         await append_message(sender, "assistant", fallback)
 
@@ -244,13 +237,13 @@ async def handle_text(sender: str, msg: dict, phone_number_id: str | None = None
                 source="whatsapp",
             )
         except Exception as exc2:
-            logger.warning("DB save_message (assistant) failed for {}: {}", sender, exc2)
+            logger.warning("DB save_message (assistant) failed | error_type={}", type(exc2).__name__)
 
         await send_whatsapp_message(sender, fallback, phone_number_id=phone_number_id)
         return
     except Exception as exc:
         # Truly unexpected (e.g. network misconfiguration, bug) — generic safe message.
-        logger.exception("Unexpected error calling LLM for sender {}", sender)
+        logger.exception("Unexpected error calling LLM")
         fallback = (
             "Something unexpected happened. Please try again in a moment "
             "or call us at 0701 454 854. 😊"
@@ -268,7 +261,7 @@ async def handle_text(sender: str, msg: dict, phone_number_id: str | None = None
                 source="whatsapp",
             )
         except Exception as exc2:
-            logger.warning("DB save_message (assistant) failed for {}: {}", sender, exc2)
+            logger.warning("DB save_message (assistant) failed | error_type={}", type(exc2).__name__)
 
         await send_whatsapp_message(sender, fallback, phone_number_id=phone_number_id)
         return
@@ -276,8 +269,7 @@ async def handle_text(sender: str, msg: dict, phone_number_id: str | None = None
     reply_text = getattr(reply, "output_text", None) or ""
     if not reply_text:
         logger.warning(
-            "LLM returned empty / None output_text for sender={} — sending fallback",
-            sender,
+            "LLM returned empty / None output_text — sending fallback",
         )
         fallback = (
             "I didn't quite get a response there. Could you rephrase that, or try again in a moment? 😊"
@@ -295,7 +287,7 @@ async def handle_text(sender: str, msg: dict, phone_number_id: str | None = None
                 source="whatsapp",
             )
         except Exception as exc2:
-            logger.warning("DB save_message (assistant) failed for {}: {}", sender, exc2)
+            logger.warning("DB save_message (assistant) failed | error_type={}", type(exc2).__name__)
 
         await send_whatsapp_message(sender, fallback, phone_number_id=phone_number_id)
         return
@@ -314,10 +306,10 @@ async def handle_text(sender: str, msg: dict, phone_number_id: str | None = None
             source="whatsapp",
         )
     except Exception as exc2:
-        logger.warning("DB save_message (assistant) failed for {}: {}", sender, exc2)
+        logger.warning("DB save_message (assistant) failed | error_type={}", type(exc2).__name__)
 
     try:
         await send_whatsapp_message(sender, reply_text, phone_number_id=phone_number_id)
     except Exception as exc:
-        logger.exception("WhatsApp send failed for sender {}: {}", sender, exc)
+        logger.exception("WhatsApp send failed")
 
