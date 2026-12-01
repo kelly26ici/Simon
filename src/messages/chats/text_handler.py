@@ -28,8 +28,8 @@ async def _build_customer_context_string(sender: str) -> str:
 
     try:
         profile = await db.get_customer_profile(sender)
-    except Exception:
-        logger.exception("Customer profile enrichment failed.")
+    except Exception as exc:
+        logger.error("Customer profile enrichment failed | error_type={}", type(exc).__name__)
     else:
         if profile:
             if profile.get("preferred_name"):
@@ -44,8 +44,8 @@ async def _build_customer_context_string(sender: str) -> str:
 
     try:
         viewings = await db.get_customer_viewings(sender, status="confirmed")
-    except Exception:
-        logger.exception("Customer viewing enrichment failed.")
+    except Exception as exc:
+        logger.error("Customer viewing enrichment failed | error_type={}", type(exc).__name__)
     else:
         if viewings:
             viewing_summaries = [
@@ -243,7 +243,7 @@ async def handle_text(sender: str, msg: dict, phone_number_id: str | None = None
         return
     except Exception as exc:
         # Truly unexpected (e.g. network misconfiguration, bug) — generic safe message.
-        logger.exception("Unexpected error calling LLM")
+        logger.error("Unexpected error calling LLM | error_type={}", type(exc).__name__)
         fallback = (
             "Something unexpected happened. Please try again in a moment "
             "or call us at 0701 454 854. 😊"
@@ -311,5 +311,5 @@ async def handle_text(sender: str, msg: dict, phone_number_id: str | None = None
     try:
         await send_whatsapp_message(sender, reply_text, phone_number_id=phone_number_id)
     except Exception as exc:
-        logger.exception("WhatsApp send failed")
+        logger.error("WhatsApp send failed | error_type={}", type(exc).__name__)
 
