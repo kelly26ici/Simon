@@ -4,7 +4,6 @@ from unittest.mock import patch
 
 from langchain.agents.middleware import ModelFallbackMiddleware, ModelCallLimitMiddleware, ToolCallLimitMiddleware
 from langchain_core.messages import AIMessage, HumanMessage, SystemMessage
-from langchain_nvidia_ai_endpoints._utils import convert_message_to_dict
 from pydantic import BaseModel
 
 from src.configs.constants import DEFAULT_NVIDIA_MODEL, NVIDIA_CASCADE_MODELS
@@ -28,7 +27,7 @@ def test_nvidia_fallback_order_is_stable():
     assert DEFAULT_NVIDIA_MODEL == NVIDIA_CASCADE_MODELS[0]
 
 
-def test_chatnvidia_models_are_constructed_in_fallback_order():
+def test_openai_compatible_models_are_constructed_in_fallback_order():
     class FakeChatModel:
         def __init__(self, model_name):
             self.model = model_name
@@ -101,15 +100,10 @@ def test_persisted_messages_become_langchain_messages():
     assistant = converted[2]
     assert isinstance(assistant, AIMessage)
     assert assistant.additional_kwargs["reasoning_content"] == "private reasoning payload"
-    assert assistant.additional_kwargs["_reasoning_api_fields"] == ["reasoning_content"]
+    assert "_reasoning_api_fields" not in assistant.additional_kwargs
     assert assistant.tool_calls[0]["name"] == "search_properties"
     assert assistant.tool_calls[0]["args"] == {"location": "Kilimani"}
-
-    # Verify the actual NVIDIA provider serializer retains its non-standard
-    # reasoning field and raw tool-call payload on the next model turn.
-    provider_message = convert_message_to_dict(assistant)
-    assert provider_message["reasoning_content"] == "private reasoning payload"
-    assert provider_message["tool_calls"][0]["id"] == "call-1"
+    assert assistant.tool_calls[0]["id"] == "call-1"
 
 
 def test_clean_output_text_strips_reasoning_tags():
