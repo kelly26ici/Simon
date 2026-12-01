@@ -172,7 +172,7 @@ async def _check_payment_history(phone_number: str) -> dict:
 
 
 @tool
-async def check_payment_history(runtime: ToolRuntime) -> dict:
+async def check_payment_history(runtime: ToolRuntime[SimonAgentContext]) -> dict:
     """Check whether the active customer has any successful past M-Pesa payments."""
     phone_number = get_trusted_customer_phone(runtime.context)
     if phone_number is None:
@@ -221,7 +221,7 @@ async def _search_past_conversations(
 
 @tool
 async def search_past_conversations(
-    runtime: ToolRuntime,
+    runtime: ToolRuntime[SimonAgentContext],
     limit: Annotated[int, Field(ge=1, le=100, description="Maximum number of messages to return.")] = 20,
     offset: Annotated[int, Field(ge=0, description="Number of newest messages to skip.")] = 0,
 ) -> dict:
