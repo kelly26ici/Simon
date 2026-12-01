@@ -11,7 +11,7 @@ from src.tools.memory.tools import (
     save_customer_fact,
     search_past_conversations,
 )
-from src.tools.properties.tools import create_property
+from src.tools.properties.create_tool import create_property
 from src.tools.schedule_meeting import get_my_scheduled_viewings
 
 from unittest.mock import AsyncMock, patch
