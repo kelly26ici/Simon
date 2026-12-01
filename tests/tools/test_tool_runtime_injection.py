@@ -23,7 +23,7 @@ from langchain_core.language_models.chat_models import BaseChatModel
 from langchain_core.messages import AIMessage, HumanMessage
 from langchain_core.outputs import ChatGeneration, ChatResult
 
-from src.services.agent import SimonAgentContext
+from src.tools.runtime_context import SimonAgentContext
 
 
 def test_native_runtime_tools_register_injected_runtime_and_hide_it_from_models():
