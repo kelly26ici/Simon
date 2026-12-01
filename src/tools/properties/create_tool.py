@@ -7,6 +7,7 @@ from loguru import logger
 
 from src.tools.properties.schemas import CreatePropertySchema
 from src.tools.properties.tools import _create_property
+from src.tools.runtime_context import SimonAgentContext
 
 
 def _is_staff_actor(context: Any) -> bool:
@@ -15,7 +16,7 @@ def _is_staff_actor(context: Any) -> bool:
 
 
 @tool(args_schema=CreatePropertySchema)
-async def create_property(runtime: ToolRuntime, **kwargs: Any) -> dict[str, Any]:
+async def create_property(runtime: ToolRuntime[SimonAgentContext], **kwargs: Any) -> dict[str, Any]:
     """Create or update a property listing.
 
     This tool is available only to authenticated staff. Authorization is read
