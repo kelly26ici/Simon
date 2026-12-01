@@ -4,7 +4,7 @@ import json
 import re
 from copy import copy
 from functools import lru_cache
-from typing import Any, TypedDict
+from typing import Any
 
 from loguru import logger
 from pydantic import create_model
@@ -37,6 +37,7 @@ from src.configs.settings import (
     SIMON_STAFF_PHONE_NUMBERS,
 )
 from src.tools.registry import registry
+from src.tools.runtime_context import SimonAgentContext
 
 
 MAX_OUTPUT_TOKENS = LLM_MAX_OUTPUT_TOKENS
@@ -48,16 +49,6 @@ IDENTITY_FIELDS = {
     "customer_phone": "customer_phone",
     "partya": "customer_phone",
 }
-
-
-class SimonAgentContext(TypedDict):
-    """Trusted request context. Values are supplied by the application, never the model."""
-
-    customer_phone: str | None
-    channel: str
-    actor_role: str
-    payment_authorized: bool
-    payment_amount: int | None
 
 
 def _normalise_phone(value: str) -> str:
@@ -100,7 +91,7 @@ def registry_tool_adapter(tool: Any) -> StructuredTool:
     """Adapt one existing registry entry without changing its business handler."""
     public_schema = _public_schema(tool.schema)
 
-    async def invoke(runtime: ToolRuntime, **kwargs: Any) -> str:
+    async def invoke(runtime: ToolRuntime[SimonAgentContext], **kwargs: Any) -> str:
         context = runtime.context or {}
         payload = dict(kwargs)
 
