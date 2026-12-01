@@ -6,7 +6,8 @@ from unittest.mock import AsyncMock, patch
 import pytest
 
 from src.tools.properties.schemas import CreatePropertySchema, ListingType, PropertyType
-from src.tools.properties.tools import _create_property, _is_staff_actor, create_property
+from src.tools.properties.tools import _create_property
+from src.tools.properties.create_tool import _is_staff_actor, create_property
 
 
 def property_payload(**overrides):
